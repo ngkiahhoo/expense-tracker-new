@@ -9,6 +9,7 @@ import { formatCurrencyAmount, normalizeCurrency } from "@/utils/currency";
 interface AssetRecordCardProps {
   asset: Asset;
   onMainChange: (asset: Asset, isMain: boolean) => void | Promise<void>;
+  onIncludedChange: (asset: Asset, included: boolean) => void | Promise<void>;
   onEdit: (asset: Asset) => void;
   onDelete: (asset: Asset) => void | Promise<void>;
 }
@@ -16,6 +17,7 @@ interface AssetRecordCardProps {
 export default function AssetRecordCard({
   asset,
   onMainChange,
+  onIncludedChange,
   onEdit,
   onDelete,
 }: AssetRecordCardProps) {
@@ -50,7 +52,17 @@ export default function AssetRecordCard({
           </div>
         </div>
 
-        <div className="grid grid-cols-[minmax(0,1fr)_auto_auto] items-center gap-2">
+        <div className="grid grid-cols-[minmax(0,1fr)_auto_auto_auto] items-center gap-2">
+          <label className="flex items-center gap-2 text-sm">
+            <input
+              type="checkbox"
+              checked={asset.include_in_total !== false}
+              onChange={(event) => onIncludedChange(asset, event.target.checked)}
+              aria-label={`Include ${asset.name} in total assets`}
+              className="size-5 accent-cyan-400"
+            />
+            <span className="hidden sm:inline">Total</span>
+          </label>
           <Select
             value={asset.is_main ? "main" : ""}
             onChange={(event) => onMainChange(asset, event.target.value === "main")}

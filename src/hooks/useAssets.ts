@@ -159,6 +159,25 @@ export default function useAssets(selectedMonth: string) {
     }
   }
 
+  async function setAssetIncluded(id: number, included: boolean) {
+    if (mutation.current) return { success: false, error: "Another change is still saving." };
+    mutation.current = true;
+    try {
+      setLoading(true);
+      const err = await updateAsset(id, { include_in_total: included });
+      if (err) {
+        const msg = err.message || "Failed to update total asset setting.";
+        setError(msg);
+        return { success: false, error: msg };
+      }
+      await fetchAssets();
+      return { success: true };
+    } finally {
+      mutation.current = false;
+      setLoading(false);
+    }
+  }
+
   return {
     assets,
     fetchAssets,
@@ -177,6 +196,7 @@ export default function useAssets(selectedMonth: string) {
     saveAsset,
     deleteAssetById,
     setMainAsset,
+    setAssetIncluded,
     resetAssetForm,
   };
 }

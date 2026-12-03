@@ -6,6 +6,7 @@ create table if not exists assets (
   current_value numeric(12,2) not null default 0,
   currency text not null default 'MYR' check (currency in ('MYR', 'SGD')),
   is_main boolean not null default false,
+  include_in_total boolean not null default true,
   note text,
   created_at timestamp with time zone not null default now(),
   updated_at timestamp with time zone not null default now()

@@ -376,7 +376,7 @@ export default function Home() {
   );
 
   const activeCurrencyAssetTotal = useMemo(
-    () => activeCurrencyAssets.reduce((sum, asset) => sum + Number(asset.current_value || 0), 0),
+    () => activeCurrencyAssets.filter((asset) => asset.include_in_total !== false).reduce((sum, asset) => sum + Number(asset.current_value || 0), 0),
     [activeCurrencyAssets]
   );
 

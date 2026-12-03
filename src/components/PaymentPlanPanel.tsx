@@ -508,7 +508,7 @@ export default function PaymentPlanPanel({
           <summary className="cursor-pointer">
             <span className="font-medium">{group.name}</span>
             <span className="paylater-help block text-xs">
-              {group.plans.length} plan(s) - {money(group.remaining)} remaining
+              {group.monthly.length ? `${group.monthly.length}-month combined plan` : "Completed plan"} - {money(group.remaining)} remaining
             </span>
           </summary>
           <div className="my-3 grid grid-cols-2 gap-3 text-sm">
@@ -522,7 +522,7 @@ export default function PaymentPlanPanel({
             </div>
           </div>
           <div className="paylater-subpanel mb-3 text-sm">
-            <p className="font-medium">Combined monthly payments</p>
+            <p className="font-medium">Combined monthly payments ({group.monthly.length} months)</p>
             {group.monthly.length ? (
               group.monthly.map((row) => (
                 <div key={row.month} className="flex justify-between gap-3 py-1">
@@ -534,7 +534,6 @@ export default function PaymentPlanPanel({
               <p className="text-zinc-400">No upcoming payments.</p>
             )}
           </div>
-
           <div className="flex flex-wrap gap-2 border-t border-white/10 pt-3">
             <Button disabled={busy} onClick={() => {
               const targetPlan = group.plans.find((plan) => plan.payment_installments.some((entry) => entry.status === "scheduled"));

@@ -91,6 +91,10 @@ export default function AssetDetailsModal({
                     res.success ? "success" : "error"
                   );
                 }}
+                onIncludedChange={async (nextAsset, included) => {
+                  const res = await assets.setAssetIncluded(nextAsset.id, included);
+                  onToast(res.success ? (included ? "Asset included in total." : "Asset excluded from total.") : res.error || "Failed to update total asset setting.", res.success ? "success" : "error");
+                }}
                 onEdit={asset => { if ((assets.assetName || assets.assetValue) && !confirmPanelClose()) return; assets.startEditAsset(asset); editor.current?.scrollIntoView({ block: "start", behavior: "smooth" }); }}
                 onDelete={async (nextAsset) => {
                   if (!window.confirm(`Delete ${nextAsset.name} (${formatCurrencyAmount(Number(nextAsset.current_value), nextAsset.currency)})? This removes the asset from your total.${nextAsset.is_main ? " It is your main account for this currency." : ""}`)) return;
