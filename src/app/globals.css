@@ -6,6 +6,65 @@ html {
   scrollbar-gutter: stable;
 }
 
+/* Stock journal contrast: keep the light theme readable without changing the dark theme. */
+.light-theme .stocks-page {
+  color: #172033;
+}
+
+.light-theme .stocks-page .text-slate-100,
+.light-theme .stocks-page .text-slate-200,
+.light-theme .stocks-page .text-slate-300 {
+  color: #243247 !important;
+}
+
+.light-theme .stocks-page .text-slate-400,
+.light-theme .stocks-page .text-slate-500 {
+  color: #53657d !important;
+}
+
+.light-theme .stocks-page .bg-white\/5 {
+  background-color: rgba(255, 255, 255, 0.78) !important;
+}
+
+.light-theme .stocks-page .bg-slate-900\/80 {
+  background-color: rgba(246, 249, 253, 0.96) !important;
+}
+
+.light-theme .stocks-page .bg-black\/15 {
+  background-color: rgba(226, 234, 243, 0.52) !important;
+}
+
+.light-theme .stocks-page .border-white\/10,
+.light-theme .stocks-page .border-white\/15,
+.light-theme .stocks-page .border-white\/5 {
+  border-color: #b9c8d9 !important;
+}
+
+.light-theme .stocks-page thead {
+  color: #40536c !important;
+}
+
+.light-theme .stocks-page input,
+.light-theme .stocks-page select,
+.light-theme .stocks-page textarea {
+  color: #172033 !important;
+  background-color: #f8fbff !important;
+  border-color: #aebfd2 !important;
+}
+
+.light-theme .stocks-page input::placeholder,
+.light-theme .stocks-page textarea::placeholder {
+  color: #687b93 !important;
+  opacity: 1;
+}
+
+.light-theme .stocks-page .text-cyan-300 { color: #087f9f !important; }
+.light-theme .stocks-page .text-sky-300 { color: #1769a8 !important; }
+.light-theme .stocks-page .text-orange-300 { color: #b45309 !important; }
+.light-theme .stocks-page .text-yellow-300 { color: #946200 !important; }
+.light-theme .stocks-page .text-emerald-300 { color: #087443 !important; }
+.light-theme .stocks-page .text-rose-300 { color: #b42335 !important; }
+
 /* Scenario surfaces follow the app's saved theme rather than the OS preference. */
 .expense-plans .glass-surface {
   background: #fff;
