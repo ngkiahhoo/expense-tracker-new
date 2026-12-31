@@ -220,7 +220,7 @@ async function parseReceiptWithGemini(
     planSummary ? `Existing PayLater/Installment plans: [${planSummary}].` : "",
     caption ? `User note/caption: "${caption}".` : "",
     `Today's date is ${today}.`,
-    'If the image matches a Reference example or clearly looks like a PayLater/Installment bill (e.g. Shopee SPayLater or Grab Postpaid), directly return {"kind":"paylater",...} without asking.',
+    'If the image matches a Reference example or clearly looks like a PayLater/Installment bill (e.g. Shopee SPayLater or Grab Postpaid), directly return {"kind":"paylater","planName":string,"updates":[{"dueDate":"YYYY-MM-DD","amount":number}]} without asking. You MUST include planName and non-empty updates; never return {"kind":"paylater"} alone.',
     'Only return {"kind":"clarify","question":"..."} if the image is completely unreadable or you genuinely cannot tell the amount/type at all.',
     'If (A) single purchase receipt: return ONLY JSON {"kind":"expense","amount":number,"categoryName":string,"note":string,"assetName":string,"expenseDate":"YYYY-MM-DD"}.',
     "- amount: positive total number (e.g. -RM38.30 -> 38.30). If not found, 0.",
