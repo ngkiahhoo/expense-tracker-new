@@ -87,7 +87,7 @@ async function parseReceiptWithGemini(
     .join(" ");
 
   const res = await fetch(
-    `${GEMINI_API_BASE}/gemini-2.5-flash:generateContent?key=${encodeURIComponent(apiKey)}`,
+    `${GEMINI_API_BASE}/gemini-3.5-flash-lite:generateContent?key=${encodeURIComponent(apiKey)}`,
     {
       method: "POST",
       headers: { "Content-Type": "application/json" },
