@@ -44,6 +44,10 @@ type TelegramUpdate = {
     photo?: TelegramPhotoSize[];
     reply_to_message?: {
       text?: string;
+      photo?: TelegramPhotoSize[];
+      reply_to_message?: {
+        photo?: TelegramPhotoSize[];
+      };
     };
   };
   callback_query?: {
@@ -161,6 +165,11 @@ type GeminiParsedResult =
       planName: string;
       updates: Array<{ dueDate: string; amount: number }>;
     }
+  | {
+      ok: true;
+      kind: "clarify";
+      question: string;
+    }
   | { ok: false; reason: string; is503?: boolean };
 
 async function parseReceiptWithGemini(
@@ -170,6 +179,7 @@ async function parseReceiptWithGemini(
   assets: AssetRow[],
   caption?: string,
   paymentPlans: PaymentPlanRow[] = [],
+  extraImage?: { base64: string; mimeType: string },
 ): Promise<GeminiParsedResult> {
   const categoryList = categories.map((c) => c.name).join(", ");
   const assetList = assets.map((a) => a.name).join(", ");
@@ -190,7 +200,7 @@ async function parseReceiptWithGemini(
     planSummary ? `Existing PayLater/Installment plans: [${planSummary}].` : "",
     caption ? `User note/caption: "${caption}".` : "",
     `Today's date is ${today}.`,
-    'If (B) PayLater bill overview: return ONLY JSON {"kind":"paylater","planName":string,"updates":[{"dueDate":"YYYY-MM-DD","amount":number}]}. Match planName to Existing PayLater plans (e.g. SPayLater, Grab). For Grab Postpaid Bill with Auto-deduct date & total, return 1 update with that dueDate and total amount.',
+    'If you are genuinely unsure whether it is an expense or which PayLater plan it belongs to (or amount/category is ambiguous), return ONLY JSON {"kind":"clarify","question":"简短中文提问，问用户这是什么或属于哪个计划/金额"}.',
     'If (A) single purchase receipt: return ONLY JSON {"kind":"expense","amount":number,"categoryName":string,"note":string,"assetName":string,"expenseDate":"YYYY-MM-DD"}.',
     "- amount: positive total number (e.g. -RM38.30 -> 38.30). If not found, 0.",
     "- note: short merchant or item name (e.g. '99 Speedmart'), or empty string if unclear.",
@@ -201,20 +211,16 @@ async function parseReceiptWithGemini(
     .join(" ");
 
   const url = `${GEMINI_API_BASE}/gemini-3.5-flash-lite:generateContent?key=${encodeURIComponent(apiKey)}`;
+  const parts: Array<Record<string, unknown>> = [
+    { text: prompt },
+    { inline_data: { mime_type: image.mimeType, data: image.base64 } },
+  ];
+  if (extraImage) {
+    parts.push({ inline_data: { mime_type: extraImage.mimeType, data: extraImage.base64 } });
+  }
+
   const bodyStr = JSON.stringify({
-    contents: [
-      {
-        parts: [
-          { text: prompt },
-          {
-            inline_data: {
-              mime_type: image.mimeType,
-              data: image.base64,
-            },
-          },
-        ],
-      },
-    ],
+    contents: [{ parts }],
     generationConfig: {
       responseMimeType: "application/json",
       temperature: 0.1,
@@ -267,6 +273,10 @@ async function parseReceiptWithGemini(
       assetName?: unknown;
       expenseDate?: unknown;
     };
+    if (parsed.kind === "clarify" && typeof (parsed as { question?: unknown }).question === "string") {
+      const question = ((parsed as { question: string }).question || "").trim();
+      if (question) return { ok: true, kind: "clarify", question };
+    }
     if (parsed.kind === "paylater" && Array.isArray(parsed.updates) && parsed.updates.length > 0) {
       const planName = typeof parsed.planName === "string" ? parsed.planName.trim() : "";
       const updates = parsed.updates
@@ -563,6 +573,31 @@ export async function POST(request: Request) {
       );
       return Response.json({ ok: updated.ok }, { status: updated.ok ? 200 : 422 });
     }
+    if (geminiResult.kind === "clarify") {
+      const form = new FormData();
+      form.append("chat_id", chatId);
+      form.append("photo", new Blob([arrayBuffer], { type: mimeType }), "receipt.png");
+      const sentPhotoRes = await fetch(`${TELEGRAM_API_BASE}/bot${token}/sendPhoto`, {
+        method: "POST",
+        body: form,
+      }).catch(() => null);
+      const sentPhotoJson = (await sentPhotoRes?.json().catch(() => null)) as {
+        result?: { message_id?: number };
+      } | null;
+      const photoMsgId = sentPhotoJson?.result?.message_id;
+
+      await fetch(`${TELEGRAM_API_BASE}/bot${token}/sendMessage`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          chat_id: chatId,
+          ...(photoMsgId ? { reply_to_message_id: photoMsgId } : {}),
+          text: `❓ ${geminiResult.question}\n（直接回复这条消息：可以打字说明，也可以发一张新截图）`,
+          reply_markup: { force_reply: true },
+        }),
+      }).catch(() => null);
+      return Response.json({ ok: true, clarify: true });
+    }
 
     const matchedCategory = matchCategory(categories, geminiResult.categoryName);
     if (!matchedCategory) {
@@ -740,6 +775,19 @@ export async function POST(request: Request) {
         );
         return Response.json({ ok: true });
       }
+      if (geminiResult.kind === "clarify") {
+        await fetch(`${TELEGRAM_API_BASE}/bot${token}/sendMessage`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            chat_id: cbChatId,
+            reply_to_message_id: cb.message.message_id,
+            text: `❓ ${geminiResult.question}\n（直接回复这条消息：可以打字说明，也可以发一张新截图）`,
+            reply_markup: { force_reply: true },
+          }),
+        }).catch(() => null);
+        return Response.json({ ok: true });
+      }
 
       const matchedCategory = matchCategory(categories, geminiResult.categoryName);
       if (!matchedCategory) {
@@ -815,13 +863,22 @@ export async function POST(request: Request) {
       return Response.json({ ok: true });
     }
 
+    const replyPhotos =
+      message.reply_to_message?.reply_to_message?.photo ??
+      message.reply_to_message?.photo;
+    const oldImage =
+      replyPhotos && replyPhotos.length > 0
+        ? await fetchTelegramPhotoBase64(token, replyPhotos[replyPhotos.length - 1].file_id)
+        : null;
+
     const geminiResult = await parseReceiptWithGemini(
       geminiKey,
-      image,
+      oldImage ?? image,
       categories,
       assets,
       message.caption,
       paymentPlans,
+      oldImage ? image : undefined,
     );
     if (!geminiResult.ok) {
       await replyTelegram(
@@ -841,6 +898,18 @@ export async function POST(request: Request) {
       );
       return Response.json({ ok: true });
     }
+    if (geminiResult.kind === "clarify") {
+      await fetch(`${TELEGRAM_API_BASE}/bot${token}/sendMessage`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          chat_id: chatId,
+          text: `❓ ${geminiResult.question}\n（直接回复这条消息：可以打字说明，也可以发一张新截图）`,
+          reply_markup: { force_reply: true },
+        }),
+      }).catch(() => null);
+      return Response.json({ ok: true });
+    }
     amount = geminiResult.amount;
     categoryName = geminiResult.categoryName;
     note = geminiResult.note;
@@ -848,6 +917,60 @@ export async function POST(request: Request) {
     expenseDate = geminiResult.expenseDate;
   } else if (message?.text) {
     const replyText = message.reply_to_message?.text ?? "";
+    if (replyText.startsWith("❓")) {
+      const replyPhotos = message.reply_to_message?.reply_to_message?.photo;
+      const geminiKey = process.env.GEMINI_API_KEY;
+      if (replyPhotos && replyPhotos.length > 0 && geminiKey) {
+        const oldImage = await fetchTelegramPhotoBase64(
+          token,
+          replyPhotos[replyPhotos.length - 1].file_id,
+        );
+        if (oldImage) {
+          const geminiResult = await parseReceiptWithGemini(
+            geminiKey,
+            oldImage,
+            categories,
+            assets,
+            message.text,
+            paymentPlans,
+          );
+          if (!geminiResult.ok) {
+            await replyTelegram(token, chatId, `❌ ${geminiResult.reason}`);
+            return Response.json({ ok: true });
+          }
+          if (geminiResult.kind === "paylater") {
+            await applyPayLaterUpdates(
+              token,
+              chatId,
+              paymentPlans,
+              geminiResult.planName,
+              geminiResult.updates,
+            );
+            return Response.json({ ok: true });
+          }
+          if (geminiResult.kind === "clarify") {
+            await replyTelegram(token, chatId, `❓ ${geminiResult.question}`);
+            return Response.json({ ok: true });
+          }
+          const matchedCategory = matchCategory(categories, geminiResult.categoryName);
+          if (matchedCategory) {
+            await saveAndNotify({
+              token,
+              chatId,
+              amount: geminiResult.amount,
+              category: matchedCategory,
+              asset: matchAsset(assets, geminiResult.assetName),
+              note: geminiResult.note,
+              expenseDate: geminiResult.expenseDate,
+              supabaseUrl,
+              supabaseKey,
+            });
+          }
+          return Response.json({ ok: true });
+        }
+      }
+    }
+
     const editMatch =
       replyText.match(/修改 #(\d+)/) ?? message.text.match(/修改 #(\d+)/);
     if (editMatch) {
