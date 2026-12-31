@@ -300,6 +300,7 @@ async function parseReceiptWithGemini(
       updates?: Array<{ dueDate?: unknown; date?: unknown; amount?: unknown }>;
       installments?: Array<{ dueDate?: unknown; date?: unknown; amount?: unknown }>;
       bills?: Array<{ dueDate?: unknown; date?: unknown; amount?: unknown }>;
+      plans?: Array<{ dueDate?: unknown; date?: unknown; amount?: unknown }>;
       amount?: unknown;
       categoryName?: unknown;
       note?: unknown;
@@ -316,7 +317,9 @@ async function parseReceiptWithGemini(
         ? parsed.installments
         : Array.isArray(parsed.bills)
           ? parsed.bills
-          : null;
+          : Array.isArray(parsed.plans)
+            ? parsed.plans
+            : null;
     if (parsed.kind === "paylater" && rawUpdates && rawUpdates.length > 0) {
       const rawPlan = parsed.planName ?? parsed.app ?? parsed.plan ?? parsed.platform;
       const planName = typeof rawPlan === "string" ? rawPlan.trim() : "";
@@ -402,7 +405,18 @@ async function applyPayLaterUpdates(
   updates: Array<{ dueDate: string; amount: number }>,
 ) {
   const needle = planName.trim().toLowerCase();
+  const hasPending = (p: PaymentPlanRow) =>
+    (p.payment_installments ?? []).some(
+      (i) => i.status !== "paid" && i.status !== "cancelled",
+    );
   const plan =
+    paymentPlans.find((p) => p.name.toLowerCase() === needle && hasPending(p)) ??
+    paymentPlans.find(
+      (p) =>
+        (p.name.toLowerCase().includes(needle) ||
+          needle.includes(p.name.toLowerCase())) &&
+        hasPending(p),
+    ) ??
     paymentPlans.find((p) => p.name.toLowerCase() === needle) ??
     paymentPlans.find(
       (p) =>
