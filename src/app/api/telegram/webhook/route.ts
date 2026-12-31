@@ -294,7 +294,10 @@ async function parseReceiptWithGemini(
     const parsed = JSON.parse(cleaned) as {
       kind?: unknown;
       planName?: unknown;
-      updates?: Array<{ dueDate?: unknown; amount?: unknown }>;
+      app?: unknown;
+      plan?: unknown;
+      updates?: Array<{ dueDate?: unknown; date?: unknown; amount?: unknown }>;
+      installments?: Array<{ dueDate?: unknown; date?: unknown; amount?: unknown }>;
       amount?: unknown;
       categoryName?: unknown;
       note?: unknown;
@@ -305,11 +308,17 @@ async function parseReceiptWithGemini(
       const question = ((parsed as { question: string }).question || "").trim();
       if (question) return { ok: true, kind: "clarify", question };
     }
-    if (parsed.kind === "paylater" && Array.isArray(parsed.updates) && parsed.updates.length > 0) {
-      const planName = typeof parsed.planName === "string" ? parsed.planName.trim() : "";
-      const updates = parsed.updates
+    const rawUpdates = Array.isArray(parsed.updates)
+      ? parsed.updates
+      : Array.isArray(parsed.installments)
+        ? parsed.installments
+        : null;
+    if (parsed.kind === "paylater" && rawUpdates && rawUpdates.length > 0) {
+      const rawPlan = parsed.planName ?? parsed.app ?? parsed.plan;
+      const planName = typeof rawPlan === "string" ? rawPlan.trim() : "";
+      const updates = rawUpdates
         .map((u) => ({
-          dueDate: typeof u.dueDate === "string" ? u.dueDate.trim() : "",
+          dueDate: typeof (u.dueDate ?? u.date) === "string" ? String(u.dueDate ?? u.date).trim() : "",
           amount: Math.abs(Number(u.amount)),
         }))
         .filter((u) => /^\d{4}-\d{2}-\d{2}$/.test(u.dueDate) && Number.isFinite(u.amount) && u.amount > 0);
