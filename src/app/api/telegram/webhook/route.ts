@@ -577,24 +577,14 @@ export async function POST(request: Request) {
       const form = new FormData();
       form.append("chat_id", chatId);
       form.append("photo", new Blob([arrayBuffer], { type: mimeType }), "receipt.png");
-      const sentPhotoRes = await fetch(`${TELEGRAM_API_BASE}/bot${token}/sendPhoto`, {
+      form.append(
+        "caption",
+        `❓ ${geminiResult.question}\n（直接回复这条消息：可以打字说明，也可以发一张新截图）`,
+      );
+      form.append("reply_markup", JSON.stringify({ force_reply: true }));
+      await fetch(`${TELEGRAM_API_BASE}/bot${token}/sendPhoto`, {
         method: "POST",
         body: form,
-      }).catch(() => null);
-      const sentPhotoJson = (await sentPhotoRes?.json().catch(() => null)) as {
-        result?: { message_id?: number };
-      } | null;
-      const photoMsgId = sentPhotoJson?.result?.message_id;
-
-      await fetch(`${TELEGRAM_API_BASE}/bot${token}/sendMessage`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          chat_id: chatId,
-          ...(photoMsgId ? { reply_to_message_id: photoMsgId } : {}),
-          text: `❓ ${geminiResult.question}\n（直接回复这条消息：可以打字说明，也可以发一张新截图）`,
-          reply_markup: { force_reply: true },
-        }),
       }).catch(() => null);
       return Response.json({ ok: true, clarify: true });
     }
@@ -916,9 +906,14 @@ export async function POST(request: Request) {
     assetName = geminiResult.assetName;
     expenseDate = geminiResult.expenseDate;
   } else if (message?.text) {
-    const replyText = message.reply_to_message?.text ?? "";
+    const replyText =
+      message.reply_to_message?.text ??
+      (message.reply_to_message as { caption?: string } | undefined)?.caption ??
+      "";
     if (replyText.startsWith("❓")) {
-      const replyPhotos = message.reply_to_message?.reply_to_message?.photo;
+      const replyPhotos =
+        message.reply_to_message?.photo ??
+        message.reply_to_message?.reply_to_message?.photo;
       const geminiKey = process.env.GEMINI_API_KEY;
       if (replyPhotos && replyPhotos.length > 0 && geminiKey) {
         const oldImage = await fetchTelegramPhotoBase64(
