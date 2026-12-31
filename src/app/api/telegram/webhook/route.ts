@@ -296,8 +296,10 @@ async function parseReceiptWithGemini(
       planName?: unknown;
       app?: unknown;
       plan?: unknown;
+      platform?: unknown;
       updates?: Array<{ dueDate?: unknown; date?: unknown; amount?: unknown }>;
       installments?: Array<{ dueDate?: unknown; date?: unknown; amount?: unknown }>;
+      bills?: Array<{ dueDate?: unknown; date?: unknown; amount?: unknown }>;
       amount?: unknown;
       categoryName?: unknown;
       note?: unknown;
@@ -312,9 +314,11 @@ async function parseReceiptWithGemini(
       ? parsed.updates
       : Array.isArray(parsed.installments)
         ? parsed.installments
-        : null;
+        : Array.isArray(parsed.bills)
+          ? parsed.bills
+          : null;
     if (parsed.kind === "paylater" && rawUpdates && rawUpdates.length > 0) {
-      const rawPlan = parsed.planName ?? parsed.app ?? parsed.plan;
+      const rawPlan = parsed.planName ?? parsed.app ?? parsed.plan ?? parsed.platform;
       const planName = typeof rawPlan === "string" ? rawPlan.trim() : "";
       const updates = rawUpdates
         .map((u) => ({
