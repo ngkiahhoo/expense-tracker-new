@@ -96,8 +96,10 @@ export default function IncomePanel({
       {showIncomeList && (
         <div className="mt-5 grid gap-3">
           <ListToolbar value={filters} onChange={setFilters} sorts={[{ value: "date", label: "Date" }, { value: "name", label: "Name" }, { value: "amount", label: "Amount" }]} />
-          <LoadState loading={reading} error={error} retry={retry} />
-          {!reading && !error && (visible.length > 0 ? (
+          <LoadState loading={reading && visible.length === 0} error={error} retry={retry} />
+          {(!reading || visible.length > 0) && !error && (
+            <div className={`grid gap-3 transition-opacity duration-200 ${reading ? "opacity-60" : "opacity-100"}`}>
+            {visible.length > 0 ? (
             visible.map((income) => (
               <IncomeCard
                 key={income.id}
@@ -110,7 +112,9 @@ export default function IncomePanel({
             <div className="col-span-full text-sm text-zinc-400">
               No matching income records.
             </div>
-          ))}
+          )}
+          </div>
+          )}
         </div>
       )}
 

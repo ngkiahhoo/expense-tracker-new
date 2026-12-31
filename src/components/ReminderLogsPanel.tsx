@@ -67,7 +67,7 @@ export default function ReminderLogsPanel() {
         </Button>
       </div>
 
-      <LoadState loading={loading} error={error} retry={() => void load()} />
+      <LoadState loading={loading && logs.length === 0} error={error} retry={() => void load()} />
 
       {!loading && !error && logs.length === 0 && (
         <p className="rounded-2xl border border-white/10 bg-black/30 p-4 text-sm text-zinc-400">

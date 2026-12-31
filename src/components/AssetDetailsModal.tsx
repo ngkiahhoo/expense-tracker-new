@@ -71,12 +71,13 @@ export default function AssetDetailsModal({
         <div className="mt-5 space-y-4">
           <ListToolbar value={filters} onChange={setFilters} currencies={["MYR", "SGD"]} sorts={[{ value: "name", label: "Name" }, { value: "amount", label: "Amount" }]} />
           <LoadState error={assets.error} retry={assets.fetchAssets} />
-          {assets.error ? null : assets.loading ? (
-            <div className="text-zinc-400">
+          {assets.error ? null : assets.loading && visible.length === 0 ? (
+            <div className="min-h-[200px] text-zinc-400">
               Loading assets...
             </div>
           ) : visible.length > 0 ? (
-            visible.map((asset) => (
+            <div className={`space-y-4 transition-opacity duration-200 ${assets.loading ? "opacity-60" : "opacity-100"}`}>
+            {visible.map((asset) => (
               <div key={asset.id} className={updatedId === asset.id ? "rounded-lg ring-2 ring-teal-400" : ""}>
               <AssetRecordCard
                 key={asset.id}
@@ -109,7 +110,8 @@ export default function AssetDetailsModal({
                 }}
               />
               </div>
-            ))
+            ))}
+            </div>
           ) : (
             <div className="text-zinc-400">
               No matching assets.
