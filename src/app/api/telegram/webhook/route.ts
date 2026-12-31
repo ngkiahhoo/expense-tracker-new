@@ -430,7 +430,13 @@ async function applyPayLaterUpdates(
   }
 
   if (changed.length === 0) {
-    await replyTelegram(token, chatId, `⚠️ ${plan.name} 没有匹配到可更新的未还期数。`);
+    const dbDates = pending.map((i) => i.due_date).join(", ") || "无";
+    const aiDates = updates.map((u) => `${u.dueDate}(RM${u.amount})`).join(", ");
+    await replyTelegram(
+      token,
+      chatId,
+      `⚠️ ${plan.name} 没有匹配到可更新的未还期数。\n数据库未还期数：${dbDates}\nAI识别日期：${aiDates}`,
+    );
     return { ok: false as const };
   }
 
