@@ -74,14 +74,14 @@ async function parseReceiptWithGemini(
   image: { base64: string; mimeType: string },
   categories: CategoryRow[],
   caption?: string,
-): Promise<{ amount: number; categoryName: string } | null> {
+): Promise<{ ok: true; amount: number; categoryName: string } | { ok: false; reason: string }> {
   const categoryList = categories.map((c) => c.name).join(", ");
   const prompt = [
-    "Extract the total expense amount and best matching category from this receipt image.",
+    "Extract the total expense amount (as a positive number, ignoring minus signs like -RM38.30 -> 38.30) and best matching category from this receipt/payment screenshot.",
     `Available categories: [${categoryList}].`,
     caption ? `User note/caption: "${caption}".` : "",
     'Return ONLY valid JSON: {"amount": number, "categoryName": string}.',
-    "If you cannot find a total amount, return {\"amount\": 0, \"categoryName\": \"\"}.",
+    'If you cannot find a total amount, return {"amount": 0, "categoryName": ""}.',
   ]
     .filter(Boolean)
     .join(" ");
@@ -113,7 +113,10 @@ async function parseReceiptWithGemini(
     },
   );
 
-  if (!res.ok) return null;
+  if (!res.ok) {
+    const errText = await res.text().catch(() => "");
+    return { ok: false, reason: `Gemini HTTP ${res.status}: ${errText.slice(0, 180)}` };
+  }
 
   const data = (await res.json().catch(() => null)) as {
     candidates?: Array<{
@@ -122,20 +125,25 @@ async function parseReceiptWithGemini(
   } | null;
 
   const rawText = data?.candidates?.[0]?.content?.parts?.[0]?.text;
-  if (!rawText) return null;
+  if (!rawText) {
+    return { ok: false, reason: "Gemini returned empty text." };
+  }
 
   try {
-    const parsed = JSON.parse(rawText) as {
+    const cleaned = rawText.replace(/^```(?:json)?\s*/i, "").replace(/\s*```$/i, "").trim();
+    const parsed = JSON.parse(cleaned) as {
       amount?: unknown;
       categoryName?: unknown;
     };
-    const amount = Number(parsed.amount);
+    const amount = Math.abs(Number(parsed.amount));
     const categoryName =
       typeof parsed.categoryName === "string" ? parsed.categoryName.trim() : "";
-    if (!Number.isFinite(amount) || amount <= 0) return null;
-    return { amount, categoryName };
+    if (!Number.isFinite(amount) || amount <= 0) {
+      return { ok: false, reason: `Invalid amount in response: ${cleaned.slice(0, 120)}` };
+    }
+    return { ok: true, amount, categoryName };
   } catch {
-    return null;
+    return { ok: false, reason: `Failed to parse JSON: ${rawText.slice(0, 120)}` };
   }
 }
 
@@ -235,20 +243,21 @@ export async function POST(request: Request) {
       return Response.json({ ok: true });
     }
 
-    parsed = await parseReceiptWithGemini(
+    const geminiResult = await parseReceiptWithGemini(
       geminiKey,
       image,
       categories,
       message.caption,
     );
-    if (!parsed) {
+    if (!geminiResult.ok) {
       await replyTelegram(
         token,
         chatId,
-        "❌ Could not read amount from receipt. Try sending e.g. `15.50 Food`.",
+        `❌ ${geminiResult.reason}\nTry sending e.g. \`15.50 Food\`.`,
       );
       return Response.json({ ok: true });
     }
+    parsed = { amount: geminiResult.amount, categoryName: geminiResult.categoryName };
   } else if (message?.text) {
     parsed = parseTextExpense(message.text);
     if (!parsed) {
