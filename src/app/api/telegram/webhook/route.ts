@@ -1,6 +1,6 @@
 import { createClient } from "@supabase/supabase-js";
 import { createExpense, removeExpense, updateExpense } from "@/services/expenseService";
-import { changePaymentInstallment } from "@/services/paymentPlanService";
+import { changePaymentInstallment, savePaymentPlan } from "@/services/paymentPlanService";
 
 export const dynamic = "force-dynamic";
 
@@ -403,6 +403,8 @@ async function applyPayLaterUpdates(
   paymentPlans: PaymentPlanRow[],
   planName: string,
   updates: Array<{ dueDate: string; amount: number }>,
+  supabaseUrl: string,
+  supabaseKey: string,
 ) {
   const needle = planName.trim().toLowerCase();
   const hasPending = (p: PaymentPlanRow) =>
@@ -425,8 +427,37 @@ async function applyPayLaterUpdates(
     );
 
   if (!plan) {
-    await replyTelegram(token, chatId, `❌ 未找到 PayLater 计划：${planName || "未知"}`);
-    return { ok: false as const };
+    const sorted = [...updates].sort((a, b) => a.dueDate.localeCompare(b.dueDate));
+    const total = sorted.reduce((sum, u) => sum + u.amount, 0);
+    const supabase = createClient(supabaseUrl, supabaseKey);
+    const [{ data: catRow }, { data: pnRow }, { data: assetRow }] = await Promise.all([
+      supabase.from("categories").select("id").order("id", { ascending: true }).limit(1).maybeSingle(),
+      supabase.from("payment_names").select("id").eq("is_active", true).order("id", { ascending: true }).limit(1).maybeSingle(),
+      supabase.from("assets").select("id").eq("is_main", true).limit(1).maybeSingle(),
+    ]);
+    try {
+      await savePaymentPlan({
+        p_id: crypto.randomUUID(),
+        p_name: planName || "PayLater",
+        p_category_id: (catRow as { id?: number } | null)?.id ?? 1,
+        p_currency: "MYR",
+        p_total: Number(total.toFixed(2)),
+        p_count: sorted.length,
+        p_first_date: sorted[0].dueDate,
+        p_amounts: sorted.map((u) => u.amount),
+        p_payment_name_id: (pnRow as { id?: number } | null)?.id ?? 1,
+        p_asset_id: (assetRow as { id?: number } | null)?.id ?? null,
+      });
+      await replyTelegram(
+        token,
+        chatId,
+        `🆕 已自动新建 ${planName || "PayLater"} 计划（${sorted.length} 期，总计 RM ${total.toFixed(2)}）：\n${sorted.map((u) => `${u.dueDate} → RM ${u.amount.toFixed(2)}`).join("\n")}`,
+      );
+      return { ok: true as const };
+    } catch {
+      await replyTelegram(token, chatId, `❌ 自动新建 ${planName || "PayLater"} 计划失败。`);
+      return { ok: false as const };
+    }
   }
 
   const pending = (plan.payment_installments ?? []).filter(
@@ -634,6 +665,8 @@ export async function POST(request: Request) {
         paymentPlans,
         geminiResult.planName,
         geminiResult.updates,
+        supabaseUrl,
+        supabaseKey,
       );
       return Response.json({ ok: updated.ok }, { status: updated.ok ? 200 : 422 });
     }
@@ -826,6 +859,8 @@ export async function POST(request: Request) {
           paymentPlans,
           geminiResult.planName,
           geminiResult.updates,
+          supabaseUrl,
+          supabaseKey,
         );
         return Response.json({ ok: true });
       }
@@ -951,6 +986,8 @@ export async function POST(request: Request) {
         paymentPlans,
         geminiResult.planName,
         geminiResult.updates,
+        supabaseUrl,
+        supabaseKey,
       );
       return Response.json({ ok: true });
     }
@@ -1006,6 +1043,8 @@ export async function POST(request: Request) {
               paymentPlans,
               geminiResult.planName,
               geminiResult.updates,
+              supabaseUrl,
+              supabaseKey,
             );
             return Response.json({ ok: true });
           }
