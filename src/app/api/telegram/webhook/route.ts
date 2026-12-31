@@ -1,5 +1,6 @@
 import { createClient } from "@supabase/supabase-js";
 import { createExpense, removeExpense, updateExpense } from "@/services/expenseService";
+import { changePaymentInstallment } from "@/services/paymentPlanService";
 
 export const dynamic = "force-dynamic";
 
@@ -15,6 +16,19 @@ type AssetRow = {
   id: number;
   name: string;
   is_main?: boolean | null;
+};
+
+type InstallmentRow = {
+  id: number;
+  due_date: string;
+  amount: number;
+  status?: string | null;
+};
+
+type PaymentPlanRow = {
+  id: string;
+  name: string;
+  payment_installments?: InstallmentRow[] | null;
 };
 
 type TelegramPhotoSize = {
@@ -134,11 +148,18 @@ async function fetchTelegramPhotoBase64(
 type GeminiParsedResult =
   | {
       ok: true;
+      kind: "expense";
       amount: number;
       categoryName: string;
       note: string;
       assetName: string;
       expenseDate: string;
+    }
+  | {
+      ok: true;
+      kind: "paylater";
+      planName: string;
+      updates: Array<{ dueDate: string; amount: number }>;
     }
   | { ok: false; reason: string; is503?: boolean };
 
@@ -148,17 +169,29 @@ async function parseReceiptWithGemini(
   categories: CategoryRow[],
   assets: AssetRow[],
   caption?: string,
+  paymentPlans: PaymentPlanRow[] = [],
 ): Promise<GeminiParsedResult> {
   const categoryList = categories.map((c) => c.name).join(", ");
   const assetList = assets.map((a) => a.name).join(", ");
+  const planSummary = paymentPlans
+    .map((p) => {
+      const pending = (p.payment_installments ?? [])
+        .filter((i) => i.status !== "paid" && i.status !== "cancelled")
+        .map((i) => `${i.due_date}:RM${i.amount}`)
+        .join(", ");
+      return `${p.name} [${pending}]`;
+    })
+    .join("; ");
   const today = getTodayDateMY();
   const prompt = [
-    "Extract expense details from this receipt or payment screenshot.",
+    "Analyze this image. It is either (A) a single purchase receipt/payment screenshot, OR (B) a PayLater/Installment bill overview (e.g. Shopee SPayLater 'My Bills' or Grab 'Postpaid Bill').",
     `Available categories: [${categoryList}].`,
     assetList ? `Available assets/wallets: [${assetList}].` : "",
+    planSummary ? `Existing PayLater/Installment plans: [${planSummary}].` : "",
     caption ? `User note/caption: "${caption}".` : "",
     `Today's date is ${today}.`,
-    'Return ONLY valid JSON: {"amount": number, "categoryName": string, "note": string, "assetName": string, "expenseDate": "YYYY-MM-DD"}.',
+    'If (B) PayLater bill overview: return ONLY JSON {"kind":"paylater","planName":string,"updates":[{"dueDate":"YYYY-MM-DD","amount":number}]}. Match planName to Existing PayLater plans (e.g. SPayLater, Grab). For Grab Postpaid Bill with Auto-deduct date & total, return 1 update with that dueDate and total amount.',
+    'If (A) single purchase receipt: return ONLY JSON {"kind":"expense","amount":number,"categoryName":string,"note":string,"assetName":string,"expenseDate":"YYYY-MM-DD"}.',
     "- amount: positive total number (e.g. -RM38.30 -> 38.30). If not found, 0.",
     "- note: short merchant or item name (e.g. '99 Speedmart'), or empty string if unclear.",
     "- assetName: best matching asset from Available assets, or empty string if unclear.",
@@ -225,12 +258,27 @@ async function parseReceiptWithGemini(
   try {
     const cleaned = rawText.replace(/^```(?:json)?\s*/i, "").replace(/\s*```$/i, "").trim();
     const parsed = JSON.parse(cleaned) as {
+      kind?: unknown;
+      planName?: unknown;
+      updates?: Array<{ dueDate?: unknown; amount?: unknown }>;
       amount?: unknown;
       categoryName?: unknown;
       note?: unknown;
       assetName?: unknown;
       expenseDate?: unknown;
     };
+    if (parsed.kind === "paylater" && Array.isArray(parsed.updates) && parsed.updates.length > 0) {
+      const planName = typeof parsed.planName === "string" ? parsed.planName.trim() : "";
+      const updates = parsed.updates
+        .map((u) => ({
+          dueDate: typeof u.dueDate === "string" ? u.dueDate.trim() : "",
+          amount: Math.abs(Number(u.amount)),
+        }))
+        .filter((u) => /^\d{4}-\d{2}-\d{2}$/.test(u.dueDate) && Number.isFinite(u.amount) && u.amount > 0);
+      if (updates.length > 0) {
+        return { ok: true, kind: "paylater", planName, updates };
+      }
+    }
     const amount = Math.abs(Number(parsed.amount));
     if (!Number.isFinite(amount) || amount <= 0) {
       return { ok: false, reason: `Invalid amount in response: ${cleaned.slice(0, 120)}` };
@@ -241,7 +289,7 @@ async function parseReceiptWithGemini(
     const rawDate = typeof parsed.expenseDate === "string" ? parsed.expenseDate.trim() : "";
     const expenseDate = /^\d{4}-\d{2}-\d{2}$/.test(rawDate) ? rawDate : today;
 
-    return { ok: true, amount, categoryName, note, assetName, expenseDate };
+    return { ok: true, kind: "expense", amount, categoryName, note, assetName, expenseDate };
   } catch {
     return { ok: false, reason: `Failed to parse JSON: ${rawText.slice(0, 120)}` };
   }
@@ -293,6 +341,58 @@ function matchAsset(assets: AssetRow[], targetName: string): AssetRow | null {
     if (partial) return partial;
   }
   return assets.find((a) => a.is_main) ?? assets[0];
+}
+
+async function applyPayLaterUpdates(
+  token: string,
+  chatId: string,
+  paymentPlans: PaymentPlanRow[],
+  planName: string,
+  updates: Array<{ dueDate: string; amount: number }>,
+) {
+  const needle = planName.trim().toLowerCase();
+  const plan =
+    paymentPlans.find((p) => p.name.toLowerCase() === needle) ??
+    paymentPlans.find(
+      (p) =>
+        p.name.toLowerCase().includes(needle) ||
+        needle.includes(p.name.toLowerCase()),
+    );
+
+  if (!plan) {
+    await replyTelegram(token, chatId, `❌ 未找到 PayLater 计划：${planName || "未知"}`);
+    return { ok: false as const };
+  }
+
+  const pending = (plan.payment_installments ?? []).filter(
+    (i) => i.status !== "paid" && i.status !== "cancelled",
+  );
+  const changed: string[] = [];
+
+  for (const item of updates) {
+    const inst =
+      pending.find((i) => i.due_date === item.dueDate) ??
+      pending.find((i) => i.due_date.slice(0, 7) === item.dueDate.slice(0, 7));
+    if (!inst) continue;
+    try {
+      await changePaymentInstallment(inst.id, false, item.amount, inst.due_date);
+      changed.push(`${inst.due_date} → RM ${item.amount.toFixed(2)}`);
+    } catch {
+      // Skip failed installment update.
+    }
+  }
+
+  if (changed.length === 0) {
+    await replyTelegram(token, chatId, `⚠️ ${plan.name} 没有匹配到可更新的未还期数。`);
+    return { ok: false as const };
+  }
+
+  await replyTelegram(
+    token,
+    chatId,
+    `🔄 已更新 ${plan.name}：\n${changed.join("\n")}`,
+  );
+  return { ok: true as const };
 }
 
 async function saveAndNotify(params: {
@@ -395,12 +495,14 @@ export async function POST(request: Request) {
     }
 
     const supabase = createClient(supabaseUrl, supabaseKey);
-    const [{ data: categoriesData }, { data: assetsData }] = await Promise.all([
+    const [{ data: categoriesData }, { data: assetsData }, { data: plansData }] = await Promise.all([
       supabase.from("categories").select("id, name").order("id", { ascending: true }),
       supabase.from("assets").select("id, name, is_main").order("id", { ascending: true }),
+      supabase.from("payment_plans").select("id, name, payment_installments(id, due_date, amount, status)"),
     ]);
     const categories = (categoriesData ?? []) as CategoryRow[];
     const assets = (assetsData ?? []) as AssetRow[];
+    const paymentPlans = (plansData ?? []) as PaymentPlanRow[];
 
     const arrayBuffer = await photo.arrayBuffer();
     const base64 = Buffer.from(arrayBuffer).toString("base64");
@@ -411,6 +513,8 @@ export async function POST(request: Request) {
       { base64, mimeType },
       categories,
       assets,
+      undefined,
+      paymentPlans,
     );
     if (!geminiResult.ok) {
       if (geminiResult.is503) {
@@ -447,6 +551,17 @@ export async function POST(request: Request) {
         await replyTelegram(token, chatId, `❌ ${geminiResult.reason}`);
       }
       return Response.json({ ok: false, error: geminiResult.reason }, { status: 422 });
+    }
+
+    if (geminiResult.kind === "paylater") {
+      const updated = await applyPayLaterUpdates(
+        token,
+        chatId,
+        paymentPlans,
+        geminiResult.planName,
+        geminiResult.updates,
+      );
+      return Response.json({ ok: updated.ok }, { status: updated.ok ? 200 : 422 });
     }
 
     const matchedCategory = matchCategory(categories, geminiResult.categoryName);
@@ -580,14 +695,16 @@ export async function POST(request: Request) {
       }
 
       const supabase = createClient(supabaseUrl, supabaseKey);
-      const [{ data: categoriesData }, { data: assetsData }] = await Promise.all([
+      const [{ data: categoriesData }, { data: assetsData }, { data: plansData }] = await Promise.all([
         supabase.from("categories").select("id, name").order("id", { ascending: true }),
         supabase.from("assets").select("id, name, is_main").order("id", { ascending: true }),
+        supabase.from("payment_plans").select("id, name, payment_installments(id, due_date, amount, status)"),
       ]);
       const categories = (categoriesData ?? []) as CategoryRow[];
       const assets = (assetsData ?? []) as AssetRow[];
+      const paymentPlans = (plansData ?? []) as PaymentPlanRow[];
 
-      const geminiResult = await parseReceiptWithGemini(geminiKey, image, categories, assets);
+      const geminiResult = await parseReceiptWithGemini(geminiKey, image, categories, assets, undefined, paymentPlans);
       if (!geminiResult.ok) {
         if (geminiResult.is503) {
           await fetch(`${TELEGRAM_API_BASE}/bot${token}/sendMessage`, {
@@ -610,6 +727,17 @@ export async function POST(request: Request) {
         } else {
           await replyTelegram(token, cbChatId, `❌ ${geminiResult.reason}`);
         }
+        return Response.json({ ok: true });
+      }
+
+      if (geminiResult.kind === "paylater") {
+        await applyPayLaterUpdates(
+          token,
+          cbChatId,
+          paymentPlans,
+          geminiResult.planName,
+          geminiResult.updates,
+        );
         return Response.json({ ok: true });
       }
 
@@ -654,12 +782,14 @@ export async function POST(request: Request) {
   }
 
   const supabase = createClient(supabaseUrl, supabaseKey);
-  const [{ data: categoriesData }, { data: assetsData }] = await Promise.all([
+  const [{ data: categoriesData }, { data: assetsData }, { data: plansData }] = await Promise.all([
     supabase.from("categories").select("id, name").order("id", { ascending: true }),
     supabase.from("assets").select("id, name, is_main").order("id", { ascending: true }),
+    supabase.from("payment_plans").select("id, name, payment_installments(id, due_date, amount, status)"),
   ]);
   const categories = (categoriesData ?? []) as CategoryRow[];
   const assets = (assetsData ?? []) as AssetRow[];
+  const paymentPlans = (plansData ?? []) as PaymentPlanRow[];
 
   let amount = 0;
   let categoryName = "";
@@ -691,12 +821,23 @@ export async function POST(request: Request) {
       categories,
       assets,
       message.caption,
+      paymentPlans,
     );
     if (!geminiResult.ok) {
       await replyTelegram(
         token,
         chatId,
         `❌ ${geminiResult.reason}\nTry sending e.g. \`15.50 Food\`.`,
+      );
+      return Response.json({ ok: true });
+    }
+    if (geminiResult.kind === "paylater") {
+      await applyPayLaterUpdates(
+        token,
+        chatId,
+        paymentPlans,
+        geminiResult.planName,
+        geminiResult.updates,
       );
       return Response.json({ ok: true });
     }
