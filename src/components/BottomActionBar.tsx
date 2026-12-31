@@ -42,7 +42,7 @@ import { formatWorkoutAIExport } from "@/utils/formatWorkoutAIExport";
 import { createSupabaseBackup, downloadSupabaseBackup } from "@/utils/supabaseBackup";
 
 export type BottomTool =
-  "expense" | "recurring" | "payLater" | "instalment" | "categories" | "records" | "income" | "reminders" | "reminderLogs";
+  "expense" | "recurring" | "payLater" | "instalment" | "categories" | "records" | "income" | "reminders" | "reminderLogs" | "apiInfo";
 
 const BOTTOM_BUTTONS_PER_ROW = 3;
 const EXPORTING_STATUS = "Exporting...";
@@ -357,6 +357,15 @@ export default function BottomActionBar({
                       }}
                       icon={ScrollText}
                       label="Logs"
+                    />
+                    <BottomBarButton
+                      active={activeTool === "apiInfo"}
+                      onClick={() => {
+                        onToggle("apiInfo");
+                        setActiveMenu(null);
+                      }}
+                      icon={Sparkles}
+                      label="API Info"
                     />
                   </>
                 )}

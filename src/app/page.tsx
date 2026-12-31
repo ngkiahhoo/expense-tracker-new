@@ -671,6 +671,8 @@ export default function Home() {
       ? "Reminders"
       : activeTool === "reminderLogs"
       ? "Reminder Logs"
+      : activeTool === "apiInfo"
+      ? "API Info"
       : "Expense Records";
 
   const sheetWidthClass =
@@ -967,18 +969,17 @@ export default function Home() {
             )}
 
             {activeTool === "reminders" && (
-              <div className="space-y-4">
-                <ExpenseReminderPanel
-                  settings={expenseReminder.settings}
-                  lastSent={expenseReminder.lastSent}
-                  todaysExpenseCount={expenseReminder.todaysExpenseCount}
-                  onChange={expenseReminder.setSettings}
-                  onTest={expenseReminder.testReminder}
-                  onToast={toast.showToast}
-                />
-                <ReceiptTemplatesPanel />
-              </div>
+              <ExpenseReminderPanel
+                settings={expenseReminder.settings}
+                lastSent={expenseReminder.lastSent}
+                todaysExpenseCount={expenseReminder.todaysExpenseCount}
+                onChange={expenseReminder.setSettings}
+                onTest={expenseReminder.testReminder}
+                onToast={toast.showToast}
+              />
             )}
+
+            {activeTool === "apiInfo" && <ReceiptTemplatesPanel />}
 
             {activeTool === "reminderLogs" && <ReminderLogsPanel />}
 
