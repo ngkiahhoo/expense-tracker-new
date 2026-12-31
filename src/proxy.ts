@@ -7,6 +7,7 @@ const publicPaths = new Set([
   "/api/access/logout",
   "/api/cron/expense-reminder",
   "/api/cron/monthly-export",
+  "/api/telegram/webhook",
 ]);
 
 export function proxy(request: NextRequest) {
