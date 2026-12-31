@@ -580,7 +580,8 @@ export async function POST(request: Request) {
     expenseDate = geminiResult.expenseDate;
   } else if (message?.text) {
     const replyText = message.reply_to_message?.text ?? "";
-    const editMatch = replyText.match(/修改 #(\d+)/);
+    const editMatch =
+      replyText.match(/修改 #(\d+)/) ?? message.text.match(/修改 #(\d+)/);
     if (editMatch) {
       const expenseId = Number(editMatch[1]);
       const lines = message.text.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
