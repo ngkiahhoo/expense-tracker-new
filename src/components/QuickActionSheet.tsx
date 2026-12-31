@@ -53,7 +53,7 @@ export default function QuickActionSheet({ children, onClose, onFocusCapture, ti
     return () => { clearTimeout(timer); clearTimeout(timeout); observer.disconnect(); element.removeEventListener("wheel", stop); element.removeEventListener("touchstart", stop); };
   }, [title]);
   return <OverlayPortal><div role="dialog" aria-label={title} className={`fixed inset-x-0 bottom-24 z-[55] px-3 lg:left-auto lg:right-8 lg:px-0 lg:max-w-[calc(100vw-2rem)] ${widthClass}`} style={viewport ? { bottom: viewport.bottom } : undefined} onFocusCapture={onFocusCapture}>
-    <div className={cn("mx-auto flex max-h-[75dvh] w-full max-w-2xl flex-col overflow-hidden rounded-lg", overlayStyles.sheetPanel)} style={viewport ? { maxHeight: viewport.height } : undefined}>
+    <div className={cn("mx-auto flex h-[82dvh] w-full max-w-2xl flex-col overflow-hidden rounded-lg", overlayStyles.sheetPanel)} style={viewport ? { maxHeight: viewport.height } : undefined}>
       <header className="flex shrink-0 items-center justify-between gap-3 border-b border-white/10 p-4"><h2 className="min-w-0 break-words text-lg font-semibold">{title}</h2><ActionIconButton kind="close" onClick={() => { if (confirmPanelClose()) onClose(); }} title="Close panel" aria-label="Close panel" /></header>
       <FooterContext.Provider value={footer}><div ref={scroll} data-sheet-scroll className="min-h-0 overflow-y-auto overscroll-contain p-4" onScroll={e => { if (!restoring.current) try { sessionStorage.setItem(`sheet-scroll:${title}`, String(e.currentTarget.scrollTop)); } catch { /* Optional scroll memory. */ } }}>{children}</div></FooterContext.Provider>
       <div ref={setFooter} className="shrink-0" />

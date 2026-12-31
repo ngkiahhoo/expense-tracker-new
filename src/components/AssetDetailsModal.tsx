@@ -48,7 +48,7 @@ export default function AssetDetailsModal({
   return (
     <OverlayPortal>
     <div className={overlayStyles.backdrop} role="dialog" aria-modal="true" aria-label="Asset Details">
-      <div className={cn(overlayStyles.modalPanel, "max-h-[calc(100dvh-2rem)] max-w-3xl overflow-y-auto")}>
+      <div className={cn(overlayStyles.modalPanel, "flex h-[85dvh] max-w-3xl flex-col overflow-y-auto")}>
         <div className="flex items-start justify-between gap-3">
           <div>
             <h3 className="text-2xl font-bold">
