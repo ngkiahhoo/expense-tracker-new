@@ -39,6 +39,9 @@ type TelegramUpdate = {
       message_id: number;
       chat?: { id?: number | string };
       text?: string;
+      reply_to_message?: {
+        photo?: TelegramPhotoSize[];
+      };
     };
   };
 };
@@ -137,7 +140,7 @@ type GeminiParsedResult =
       assetName: string;
       expenseDate: string;
     }
-  | { ok: false; reason: string };
+  | { ok: false; reason: string; is503?: boolean };
 
 async function parseReceiptWithGemini(
   apiKey: string,
@@ -165,33 +168,47 @@ async function parseReceiptWithGemini(
     .join(" ");
 
   const url = `${GEMINI_API_BASE}/gemini-3.5-flash-lite:generateContent?key=${encodeURIComponent(apiKey)}`;
-  const res = await fetch(url, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({
-      contents: [
-        {
-          parts: [
-            { text: prompt },
-            {
-              inline_data: {
-                mime_type: image.mimeType,
-                data: image.base64,
-              },
+  const bodyStr = JSON.stringify({
+    contents: [
+      {
+        parts: [
+          { text: prompt },
+          {
+            inline_data: {
+              mime_type: image.mimeType,
+              data: image.base64,
             },
-          ],
-        },
-      ],
-      generationConfig: {
-        responseMimeType: "application/json",
-        temperature: 0.1,
+          },
+        ],
       },
-    }),
+    ],
+    generationConfig: {
+      responseMimeType: "application/json",
+      temperature: 0.1,
+    },
   });
 
-  if (!res.ok) {
-    const errText = await res.text().catch(() => "");
-    return { ok: false, reason: `Gemini HTTP ${res.status}: ${errText.slice(0, 180)}` };
+  let res: Response | null = null;
+  for (let attempt = 0; attempt < 4; attempt++) {
+    res = await fetch(url, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: bodyStr,
+    });
+    if (res.status !== 503) break;
+    if (attempt < 3) {
+      await new Promise((r) => setTimeout(r, 1500));
+    }
+  }
+
+  if (!res || !res.ok) {
+    const status = res?.status ?? 500;
+    const errText = res ? await res.text().catch(() => "") : "";
+    return {
+      ok: false,
+      is503: status === 503,
+      reason: `Gemini HTTP ${status}: ${errText.slice(0, 180)}`,
+    };
   }
 
   const data = (await res.json().catch(() => null)) as {
@@ -396,7 +413,39 @@ export async function POST(request: Request) {
       assets,
     );
     if (!geminiResult.ok) {
-      await replyTelegram(token, chatId, `❌ ${geminiResult.reason}`);
+      if (geminiResult.is503) {
+        const form = new FormData();
+        form.append("chat_id", chatId);
+        form.append("photo", new Blob([arrayBuffer], { type: mimeType }), "receipt.png");
+        const sentPhotoRes = await fetch(`${TELEGRAM_API_BASE}/bot${token}/sendPhoto`, {
+          method: "POST",
+          body: form,
+        }).catch(() => null);
+        const sentPhotoJson = (await sentPhotoRes?.json().catch(() => null)) as {
+          result?: { message_id?: number };
+        } | null;
+        const photoMsgId = sentPhotoJson?.result?.message_id;
+
+        await fetch(`${TELEGRAM_API_BASE}/bot${token}/sendMessage`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            chat_id: chatId,
+            ...(photoMsgId ? { reply_to_message_id: photoMsgId } : {}),
+            text: "⚠️ Gemini 服务器拥堵（503），已自动重试 3 次仍失败，要再重试吗？",
+            reply_markup: {
+              inline_keyboard: [
+                [
+                  { text: "🔄 继续重试 3 次", callback_data: "retry503" },
+                  { text: "🛑 停止", callback_data: "stop503" },
+                ],
+              ],
+            },
+          }),
+        }).catch(() => null);
+      } else {
+        await replyTelegram(token, chatId, `❌ ${geminiResult.reason}`);
+      }
       return Response.json({ ok: false, error: geminiResult.reason }, { status: 422 });
     }
 
@@ -503,6 +552,84 @@ export async function POST(request: Request) {
           }),
         }).catch(() => null);
       }
+    } else if (data === "stop503" && cb.message?.message_id && cbChatId) {
+      await answerCallback(token, cb.id, "🛑 已停止");
+      await editTelegramMessage(token, cbChatId, cb.message.message_id, "🛑 已停止识别。");
+    } else if (data === "retry503" && cb.message?.message_id && cbChatId) {
+      const photos = cb.message.reply_to_message?.photo;
+      if (!photos || photos.length === 0) {
+        await answerCallback(token, cb.id, "❌ 找不到原图，请重发");
+        return Response.json({ ok: true });
+      }
+      await answerCallback(token, cb.id, "🔄 正在重试 3 次...");
+      await editTelegramMessage(token, cbChatId, cb.message.message_id, "🔄 正在重试识别中...");
+
+      const geminiKey = process.env.GEMINI_API_KEY;
+      const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
+      const supabaseKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
+      if (!geminiKey || !supabaseUrl || !supabaseKey) {
+        await replyTelegram(token, cbChatId, "❌ Server env vars missing.");
+        return Response.json({ ok: true });
+      }
+
+      const largestPhoto = photos[photos.length - 1];
+      const image = await fetchTelegramPhotoBase64(token, largestPhoto.file_id);
+      if (!image) {
+        await replyTelegram(token, cbChatId, "❌ 下载原图失败，请重发。");
+        return Response.json({ ok: true });
+      }
+
+      const supabase = createClient(supabaseUrl, supabaseKey);
+      const [{ data: categoriesData }, { data: assetsData }] = await Promise.all([
+        supabase.from("categories").select("id, name").order("id", { ascending: true }),
+        supabase.from("assets").select("id, name, is_main").order("id", { ascending: true }),
+      ]);
+      const categories = (categoriesData ?? []) as CategoryRow[];
+      const assets = (assetsData ?? []) as AssetRow[];
+
+      const geminiResult = await parseReceiptWithGemini(geminiKey, image, categories, assets);
+      if (!geminiResult.ok) {
+        if (geminiResult.is503) {
+          await fetch(`${TELEGRAM_API_BASE}/bot${token}/sendMessage`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              chat_id: cbChatId,
+              reply_to_message_id: cb.message.message_id,
+              text: "⚠️ 还是拥堵（503），要继续重试 3 次吗？",
+              reply_markup: {
+                inline_keyboard: [
+                  [
+                    { text: "🔄 继续重试 3 次", callback_data: "retry503" },
+                    { text: "🛑 停止", callback_data: "stop503" },
+                  ],
+                ],
+              },
+            }),
+          }).catch(() => null);
+        } else {
+          await replyTelegram(token, cbChatId, `❌ ${geminiResult.reason}`);
+        }
+        return Response.json({ ok: true });
+      }
+
+      const matchedCategory = matchCategory(categories, geminiResult.categoryName);
+      if (!matchedCategory) {
+        await replyTelegram(token, cbChatId, "❌ No categories found.");
+        return Response.json({ ok: true });
+      }
+      const matchedAsset = matchAsset(assets, geminiResult.assetName);
+      await saveAndNotify({
+        token,
+        chatId: cbChatId,
+        amount: geminiResult.amount,
+        category: matchedCategory,
+        asset: matchedAsset,
+        note: geminiResult.note,
+        expenseDate: geminiResult.expenseDate,
+        supabaseUrl,
+        supabaseKey,
+      });
     }
     return Response.json({ ok: true });
   }
