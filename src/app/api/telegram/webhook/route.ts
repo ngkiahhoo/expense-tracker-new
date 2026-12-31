@@ -196,6 +196,82 @@ export async function POST(request: Request) {
     }
   }
 
+  const contentType = request.headers.get("content-type") ?? "";
+  if (contentType.includes("multipart/form-data")) {
+    const formData = await request.formData().catch(() => null);
+    const chatId = String(formData?.get("chat_id") ?? "").trim();
+    const photo = formData?.get("photo");
+
+    if (!chatId || !(photo instanceof File)) {
+      return Response.json(
+        { ok: false, error: "chat_id and photo file are required." },
+        { status: 400 },
+      );
+    }
+
+    const allowedChatId = process.env.TELEGRAM_ALLOWED_CHAT_ID?.trim();
+    if (allowedChatId && chatId !== allowedChatId) {
+      return Response.json({ ok: false, error: "Unauthorized chat." }, { status: 401 });
+    }
+
+    const geminiKey = process.env.GEMINI_API_KEY;
+    const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
+    const supabaseKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
+    if (!geminiKey || !supabaseUrl || !supabaseKey) {
+      await replyTelegram(token, chatId, "❌ Server env vars missing.");
+      return Response.json({ ok: false, error: "Server env vars missing." }, { status: 500 });
+    }
+
+    const supabase = createClient(supabaseUrl, supabaseKey);
+    const { data: categoriesData } = await supabase
+      .from("categories")
+      .select("id, name")
+      .order("id", { ascending: true });
+    const categories = (categoriesData ?? []) as CategoryRow[];
+
+    const arrayBuffer = await photo.arrayBuffer();
+    const base64 = Buffer.from(arrayBuffer).toString("base64");
+    const mimeType = photo.type || "image/png";
+
+    const geminiResult = await parseReceiptWithGemini(
+      geminiKey,
+      { base64, mimeType },
+      categories,
+    );
+    if (!geminiResult.ok) {
+      await replyTelegram(token, chatId, `❌ ${geminiResult.reason}`);
+      return Response.json({ ok: false, error: geminiResult.reason }, { status: 422 });
+    }
+
+    const matchedCategory = matchCategory(categories, geminiResult.categoryName);
+    if (!matchedCategory) {
+      await replyTelegram(token, chatId, "❌ No categories found.");
+      return Response.json({ ok: false, error: "No categories found." }, { status: 500 });
+    }
+
+    const today = getTodayDateMY();
+    const error = await createExpense({
+      amount: geminiResult.amount,
+      currency: "MYR",
+      note: "",
+      expense_date: today,
+      category_id: matchedCategory.id,
+      asset_id: null,
+    });
+
+    if (error) {
+      await replyTelegram(token, chatId, "❌ Failed to save expense.");
+      return Response.json({ ok: false, error: "Failed to save expense." }, { status: 500 });
+    }
+
+    await replyTelegram(
+      token,
+      chatId,
+      `✅ Added RM ${geminiResult.amount.toFixed(2)}\n📁 ${matchedCategory.name}\n📅 ${today}\n💳 Default Asset`,
+    );
+    return Response.json({ ok: true, amount: geminiResult.amount, category: matchedCategory.name });
+  }
+
   const update = (await request.json().catch(() => null)) as TelegramUpdate | null;
   const message = update?.message;
   const chatId = message?.chat?.id ? String(message.chat.id) : "";
