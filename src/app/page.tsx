@@ -30,6 +30,7 @@ import DashboardSummarySection from "../components/DashboardSummarySection";
 import ExportModal from "../components/ExportModal";
 import ExpensePanel from "../components/ExpensePanel";
 import ExpenseReminderPanel from "../components/ExpenseReminderPanel";
+import ReceiptTemplatesPanel from "../components/ReceiptTemplatesPanel";
 import ExpenseRecordsPanel from "../components/ExpenseRecordsPanel";
 import IncomePanel from "../components/IncomePanel";
 import MetricCard from "../components/MetricCard";
@@ -966,14 +967,17 @@ export default function Home() {
             )}
 
             {activeTool === "reminders" && (
-              <ExpenseReminderPanel
-                settings={expenseReminder.settings}
-                lastSent={expenseReminder.lastSent}
-                todaysExpenseCount={expenseReminder.todaysExpenseCount}
-                onChange={expenseReminder.setSettings}
-                onTest={expenseReminder.testReminder}
-                onToast={toast.showToast}
-              />
+              <div className="space-y-4">
+                <ExpenseReminderPanel
+                  settings={expenseReminder.settings}
+                  lastSent={expenseReminder.lastSent}
+                  todaysExpenseCount={expenseReminder.todaysExpenseCount}
+                  onChange={expenseReminder.setSettings}
+                  onTest={expenseReminder.testReminder}
+                  onToast={toast.showToast}
+                />
+                <ReceiptTemplatesPanel />
+              </div>
             )}
 
             {activeTool === "reminderLogs" && <ReminderLogsPanel />}

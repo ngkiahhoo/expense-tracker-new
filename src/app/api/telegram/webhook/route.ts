@@ -31,6 +31,12 @@ type PaymentPlanRow = {
   payment_installments?: InstallmentRow[] | null;
 };
 
+type ReceiptTemplateRow = {
+  title: string;
+  description: string;
+  image_data_url: string;
+};
+
 type TelegramPhotoSize = {
   file_id: string;
   file_size?: number;
@@ -172,6 +178,19 @@ type GeminiParsedResult =
     }
   | { ok: false; reason: string; is503?: boolean };
 
+async function loadReceiptTemplates(
+  supabaseUrl: string,
+  supabaseKey: string,
+): Promise<ReceiptTemplateRow[]> {
+  const supabase = createClient(supabaseUrl, supabaseKey);
+  const { data } = await supabase
+    .from("receipt_templates")
+    .select("title, description, image_data_url")
+    .order("id", { ascending: false })
+    .limit(5);
+  return (data ?? []) as ReceiptTemplateRow[];
+}
+
 async function parseReceiptWithGemini(
   apiKey: string,
   image: { base64: string; mimeType: string },
@@ -180,6 +199,7 @@ async function parseReceiptWithGemini(
   caption?: string,
   paymentPlans: PaymentPlanRow[] = [],
   extraImage?: { base64: string; mimeType: string },
+  templates: ReceiptTemplateRow[] = [],
 ): Promise<GeminiParsedResult> {
   const categoryList = categories.map((c) => c.name).join(", ");
   const assetList = assets.map((a) => a.name).join(", ");
@@ -213,8 +233,15 @@ async function parseReceiptWithGemini(
   const url = `${GEMINI_API_BASE}/gemini-3.5-flash-lite:generateContent?key=${encodeURIComponent(apiKey)}`;
   const parts: Array<Record<string, unknown>> = [
     { text: prompt },
-    { inline_data: { mime_type: image.mimeType, data: image.base64 } },
   ];
+  for (const tpl of templates) {
+    const match = tpl.image_data_url.match(/^data:([^;]+);base64,(.+)$/);
+    if (!match) continue;
+    parts.push({ text: `Reference example (${tpl.title}): ${tpl.description}` });
+    parts.push({ inline_data: { mime_type: match[1], data: match[2] } });
+  }
+  parts.push({ text: "Now analyze the user's new image:" });
+  parts.push({ inline_data: { mime_type: image.mimeType, data: image.base64 } });
   if (extraImage) {
     parts.push({ inline_data: { mime_type: extraImage.mimeType, data: extraImage.base64 } });
   }
@@ -518,6 +545,7 @@ export async function POST(request: Request) {
     const base64 = Buffer.from(arrayBuffer).toString("base64");
     const mimeType = photo.type || "image/png";
 
+    const templates = await loadReceiptTemplates(supabaseUrl, supabaseKey);
     const geminiResult = await parseReceiptWithGemini(
       geminiKey,
       { base64, mimeType },
@@ -525,6 +553,8 @@ export async function POST(request: Request) {
       assets,
       undefined,
       paymentPlans,
+      undefined,
+      templates,
     );
     if (!geminiResult.ok) {
       if (geminiResult.is503) {
@@ -861,6 +891,7 @@ export async function POST(request: Request) {
         ? await fetchTelegramPhotoBase64(token, replyPhotos[replyPhotos.length - 1].file_id)
         : null;
 
+    const templates = await loadReceiptTemplates(supabaseUrl, supabaseKey);
     const geminiResult = await parseReceiptWithGemini(
       geminiKey,
       oldImage ?? image,
@@ -869,6 +900,7 @@ export async function POST(request: Request) {
       message.caption,
       paymentPlans,
       oldImage ? image : undefined,
+      templates,
     );
     if (!geminiResult.ok) {
       await replyTelegram(
