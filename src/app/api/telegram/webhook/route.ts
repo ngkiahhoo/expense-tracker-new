@@ -374,7 +374,7 @@ async function parseReceiptWithGemini(
 function parseTextExpense(
   text: string,
 ): { amount: number; categoryName: string } | null {
-  const match = text.trim().match(/^(\d+(?:\.\d{1,2})?)(?:\s+(.+))?$/);
+  const match = text.trim().match(/^(\d+(?:\.\d{1,2})?)(?:\s+([\s\S]+))?$/);
   if (!match) return null;
   const amount = Number(match[1]);
   if (!Number.isFinite(amount) || amount <= 0) return null;
