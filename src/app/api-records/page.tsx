@@ -52,8 +52,7 @@ export default function ApiRecordsPage() {
   return <main className="min-h-screen w-full bg-[#e8f1f8] p-4 text-black md:p-8 [&_td]:text-black [&_th]:text-black">
     <div className="mx-auto flex min-h-[calc(100vh-2rem)] max-w-7xl flex-col">
       <div className="mb-4 flex items-center justify-between gap-4 border-b border-white/10 pb-4">
-        <div><h1 className="text-2xl font-bold text-black">API Record</h1><p className="text-sm text-black">AI request and response history</p></div>
-        <div className="flex gap-2"><button type="button" onClick={() => void load()} className="rounded-xl border border-white/15 px-4 py-2 text-sm">Refresh</button><Link href="/" className="rounded-xl border border-white/15 px-4 py-2 text-sm">Close</Link></div>
+        <div className="flex items-center gap-4"><div><h1 className="text-2xl font-bold text-black">API Record</h1><p className="text-sm text-black">AI request and response history</p></div><div className="flex gap-2"><button type="button" onClick={() => void load()} className="rounded-xl border border-white/15 px-4 py-2 text-sm">Refresh</button><Link href="/" className="rounded-xl border border-white/15 px-4 py-2 text-sm">Close</Link></div></div>
       </div>
       {loading && <p className="text-black">Loading...</p>}
       {error && <p className="text-black">{error}</p>}

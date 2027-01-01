@@ -265,6 +265,8 @@ async function parseReceiptWithGemini(
     textInput ? `Analyze this user message according to the user's Reference instructions: "${textInput}".` : "Analyze this image. It is either (A) a single purchase receipt/payment screenshot, OR (B) a PayLater/Installment bill overview (e.g. Shopee SPayLater 'My Bills' or Grab 'Postpaid Bill').",
     `Available categories: [${categoryList}].`,
     assetList ? `Available assets/wallets: [${assetList}].` : "",
+    'When returning assetName or asset_name, it MUST be exactly one of the names in Available assets/wallets. Never invent, translate, abbreviate, or return a generic name such as "bank" unless that exact Asset exists.',
+    'When returning categoryName or category, it MUST be exactly one of the names in Available categories. Never invent a new category.',
     planSummary ? `Existing PayLater/Installment plans: [${planSummary}].` : "",
     caption ? `User note/caption: "${caption}".` : "",
     `Today's date is ${today}.`,
@@ -465,12 +467,7 @@ function matchCategory(
   if (needle) {
     const exact = categories.find((c) => c.name.toLowerCase() === needle);
     if (exact) return exact;
-    const partial = categories.find(
-      (c) =>
-        c.name.toLowerCase().includes(needle) ||
-        needle.includes(c.name.toLowerCase()),
-    );
-    if (partial) return partial;
+    return null;
   }
   return (
     categories.find((c) => c.name.toLowerCase().includes("food")) ??
