@@ -1,7 +1,7 @@
 import { createClient } from "@supabase/supabase-js";
 import { createExpense, removeExpense, updateExpense } from "@/services/expenseService";
 import { changePaymentInstallment, savePaymentPlan } from "@/services/paymentPlanService";
-import { createIncome } from "@/services/incomeService";
+import { createIncome, removeIncome } from "@/services/incomeService";
 
 export const dynamic = "force-dynamic";
 
@@ -86,9 +86,11 @@ async function replyTelegram(
   chatId: string,
   text: string,
   expenseId?: number | null,
+  recordKind: "expense" | "income" = "expense",
 ) {
   const body: Record<string, unknown> = { chat_id: chatId, text };
   if (expenseId) {
+    const prefix = recordKind === "income" ? "income" : "expense";
     body.reply_markup = {
       inline_keyboard: [
         [
@@ -97,6 +99,12 @@ async function replyTelegram(
         ],
       ],
     };
+    if (recordKind === "income") {
+      body.reply_markup = { inline_keyboard: [[
+        { text: "撤回", callback_data: `undoIncome:${expenseId}` },
+        { text: "修改", callback_data: `editIncome:${expenseId}` },
+      ]] };
+    }
   }
   await fetch(`${TELEGRAM_API_BASE}/bot${token}/sendMessage`, {
     method: "POST",
@@ -575,7 +583,9 @@ async function saveAndNotify(params: {
 async function saveIncomeAndNotify(params: { token:string; chatId:string; amount:number; asset:AssetRow|null; note:string; incomeDate:string }) {
   const error = await createIncome({ amount: params.amount, currency: "MYR", note: params.note || "Telegram income", income_date: params.incomeDate, asset_id: params.asset?.id ?? null } as never);
   if (error) { await replyTelegram(params.token, params.chatId, "❌ Failed to save income."); return; }
-  await replyTelegram(params.token, params.chatId, `✅ Added income RM ${params.amount.toFixed(2)}\n📝 ${params.note || "Income"}\n💳 ${params.asset?.name ?? "Default Asset"}`, null);
+  const db = process.env.NEXT_PUBLIC_SUPABASE_URL && process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY ? createClient(process.env.NEXT_PUBLIC_SUPABASE_URL, process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY) : null;
+  const latest = db ? (await db.from("incomes").select("id").order("id", { ascending: false }).limit(1).maybeSingle()).data as { id?: number } | null : null;
+  await replyTelegram(params.token, params.chatId, `✅ Added income RM ${params.amount.toFixed(2)}\n📝 ${params.note || "Income"}\n💳 ${params.asset?.name ?? "Default Asset"}`, latest?.id ?? null, "income");
 }
 
 export async function POST(request: Request) {
@@ -751,6 +761,19 @@ export async function POST(request: Request) {
     }
 
     const data = cb.data ?? "";
+    if (data.startsWith("undoIncome:") && cb.message?.message_id && cbChatId) {
+      const incomeId = Number(data.slice("undoIncome:".length));
+      const err = await removeIncome(incomeId);
+      await answerCallback(token, cb.id, err ? "撤回失败" : "已撤回收入");
+      if (!err) await editTelegramMessage(token, cbChatId, cb.message.message_id, `已撤回收入记录 (#${incomeId})`);
+      return Response.json({ ok: true });
+    }
+    if (data.startsWith("editIncome:") && cb.message?.message_id && cbChatId) {
+      const incomeId = Number(data.slice("editIncome:".length));
+      await answerCallback(token, cb.id, "请回复 amount: 98 或 note: bonus");
+      await fetch(`${TELEGRAM_API_BASE}/bot${token}/sendMessage`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ chat_id: cbChatId, text: `修改收入 #${incomeId}：\namount: 98\nnote: bonus`, reply_markup: { force_reply: true } }) }).catch(() => null);
+      return Response.json({ ok: true });
+    }
     if (data.startsWith("undo:") && cb.message?.message_id && cbChatId) {
       const expenseId = Number(data.slice(5));
       if (Number.isFinite(expenseId) && expenseId > 0) {
