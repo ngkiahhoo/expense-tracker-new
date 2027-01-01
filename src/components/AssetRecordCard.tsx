@@ -42,13 +42,8 @@ export default function AssetRecordCard({
             )}
             {asset.stock_position_id && (
               <div className="mt-1 break-words text-xs text-cyan-300">
-                {asset.stock_exchange ? ` @ ${asset.stock_exchange}` : ""} ·{" "}
-                {asset.stock_last_price == null
-                  ? "Waiting for first quote"
-                  : ``}
-                {asset.stock_price_updated_at
-                  ? ` · ${new Date(asset.stock_price_updated_at).toLocaleString()}`
-                  : ""}
+                {asset.stock_last_price == null ? "Waiting for first quote" : ``}
+                {asset.stock_price_updated_at ? ` last updated - ${new Date(asset.stock_price_updated_at).toLocaleString()}` : ""}
               </div>
             )}
           </div>
