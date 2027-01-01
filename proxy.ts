@@ -7,6 +7,7 @@ const publicPaths = new Set([
   "/api/access/logout",
   "/api/cron/expense-reminder",
   "/api/cron/monthly-export",
+  "/api/cron/stock-price-sync",
   "/api/telegram/webhook",
 ]);
 

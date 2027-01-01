@@ -1,7 +1,7 @@
 "use client";
 
 import { Fragment, useEffect, useMemo, useRef, useState } from "react";
-import { ChevronDown, ChevronRight, Download, Pencil, Plus, ReceiptText, Trash2 } from "lucide-react";
+import { ChevronDown, ChevronRight, Download, Pencil, Plus, ReceiptText, RefreshCw, Trash2 } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { supabase } from "@/lib/supabase";
 import { Button } from "@/components/ui/Button";
@@ -10,6 +10,7 @@ import { copyTextToClipboard } from "@/utils/clipboard";
 
 type Action = "建仓" | "加仓" | "减仓" | "清仓";
 type Trade = { id: string; positionId: string; symbol: string; action: Action; startDate: string; endDate: string; buyPrice: string; investAmount: string; buyFee: string; sellPrice: string; sellFee: string; buyReason: string; sellReason: string; rule: string; notes: string };
+type StockSyncResponse = { ok?: boolean; updated?: Array<{ assetId: number }>; errors?: Array<{ symbol: string; error: string }>; error?: string };
 const actions: Action[] = ["建仓", "加仓", "减仓", "清仓"];
 const blank: Trade = { id: "", positionId: "", symbol: "", action: "建仓", startDate: new Date().toISOString().slice(0, 10), endDate: "", buyPrice: "", investAmount: "", buyFee: "", sellPrice: "", sellFee: "", buyReason: "", sellReason: "", rule: "", notes: "" };
 const n = (x?: string) => Number(x || 0);
@@ -23,7 +24,50 @@ function toDb(t: Trade) { return { id: t.id, position_id: t.positionId, symbol: 
 export default function StocksPage() {
   const router = useRouter();
   const stockAssetsLoaded = useRef(false);
+  const [stockPriceSyncing, setStockPriceSyncing] = useState(false);
+  const [stockPriceSyncResult, setStockPriceSyncResult] = useState<{ ok: boolean; message: string } | null>(null);
   const [trades, setTrades] = useState<Trade[]>([]), [form, setForm] = useState(blank), [expanded, setExpanded] = useState<string[]>([]), [editing, setEditing] = useState(false), [showForm, setShowForm] = useState(false), [showAssetEditor, setShowAssetEditor] = useState(false), [search, setSearch] = useState(""), [actionFilter, setActionFilter] = useState("全部"), [statusFilter, setStatusFilter] = useState("全部"), [sortBy, setSortBy] = useState("date-desc"), [initialAsset, setInitialAsset] = useState(""), [currentAsset, setCurrentAsset] = useState(""), [symbols, setSymbols] = useState<string[]>(["SK海力士", "Nvidia", "Broadcom", "Google"]);
+
+  async function syncStockPrices() {
+    if (stockPriceSyncing) return;
+    setStockPriceSyncing(true);
+    setStockPriceSyncResult(null);
+
+    try {
+      const response = await fetch("/api/stocks/price-sync", { method: "POST" });
+      const payload = await response.json().catch(() => null) as StockSyncResponse | null;
+      if (!payload) throw new Error("The stock price update returned an unreadable response.");
+
+      const updatedCount = payload.updated?.length ?? 0;
+      const errors = payload.errors ?? [];
+      if (!response.ok && errors.length === 0) {
+        throw new Error(payload.error || "Failed to update stock prices.");
+      }
+
+      if (errors.length > 0) {
+        const firstError = errors[0];
+        setStockPriceSyncResult({
+          ok: false,
+          message: `部分完成：更新 ${updatedCount} 项，${errors.length} 项失败。${firstError.symbol}: ${firstError.error}`,
+        });
+      } else {
+        setStockPriceSyncResult({
+          ok: true,
+          message: updatedCount > 0
+            ? `已更新 ${updatedCount} 个股票 Asset。`
+            : "没有已关联的股票 Asset，请先在资产页面关联持仓。",
+        });
+      }
+    } catch (error) {
+      setStockPriceSyncResult({
+        ok: false,
+        message: error instanceof Error ? error.message : "Failed to update stock prices.",
+      });
+    } finally {
+      setStockPriceSyncing(false);
+    }
+  }
+
   useEffect(() => {
     supabase.from("stock_trades").select("*").order("created_at", { ascending: false }).then(({ data }) => setTrades((data || []).map(fromDb)));
     supabase.from("stock_settings").select("initial_asset,current_asset").eq("id", 1).maybeSingle().then(({ data, error }) => {
@@ -59,7 +103,8 @@ export default function StocksPage() {
   async function remove(positionId: string) { const ids = trades.filter(t => t.positionId === positionId).map(t => t.id); const result = await supabase.from("stock_trades").delete().in("id", ids); if (result.error) { alert(result.error.message); return; } setTrades(x => x.filter(t => !ids.includes(t.id))); }
   function addSymbol() { const value = prompt("新增股票标的"); if (value?.trim() && !symbols.includes(value.trim())) setSymbols(x => [...x, value.trim()]); }
   async function exportData() { const rows: string[] = []; rows.push(["股票流水明细"].map(csvCell).join(",")); rows.push(["持仓ID", "标的", "操作", "买入时间", "卖出时间", "买入价", "卖出价", "数量", "买入手续费", "卖出手续费", "买入原因", "卖出原因", "规则", "备注"].map(csvCell).join(",")); trades.forEach(t => rows.push([positionLabels.get(t.positionId) || t.positionId, t.symbol, t.action, t.startDate, t.endDate, t.buyPrice, t.sellPrice, t.investAmount, t.buyFee, t.sellFee, t.buyReason, t.sellReason, t.rule, t.notes].map(csvCell).join(","))); rows.push(""); rows.push(["持仓统计"].map(csvCell).join(",")); rows.push(["持仓ID", "标的", "累计持仓", "平均成本", "已实现盈亏", "收益率", "持仓天数", "状态"].map(csvCell).join(",")); positions.forEach(p => rows.push([positionLabels.get(p.id) || p.id, p.root.symbol, fixed2(p.shares), fmt(p.average), p.closed ? fmt(p.realized) : "", p.closed && p.rate !== null ? `${(p.rate * 100).toFixed(2)}%` : "", p.closed && p.days !== null ? p.days : "", p.closed ? "已清仓" : "持仓中"].map(csvCell).join(","))); rows.push(""); rows.push(["统计汇总", "累计投入", stats.invested, "已实现盈利", stats.realized, "胜率", stats.winRate === null ? "" : `${(stats.winRate * 100).toFixed(2)}%`, "盈亏比", stats.profitFactor === null ? "" : stats.profitFactor.toFixed(2)].map(csvCell).join(",")); const blob = new Blob(["\uFEFF" + rows.join("\n")], { type: "text/csv;charset=utf-8" }); const link = document.createElement("a"); link.href = URL.createObjectURL(blob); link.download = `stock-trades-${new Date().toISOString().slice(0, 10)}.csv`; link.click(); URL.revokeObjectURL(link.href); if (!(await copyTextToClipboard(rows.join("\n")))) alert("CSV 已下载，但复制到剪贴板失败。"); }
-  return <main className="stocks-page mx-auto max-w-7xl px-4 py-8 text-slate-100"><div className="mb-6 flex items-end justify-between"><div><h1 className="text-3xl font-bold">股票记录</h1></div><div className="flex gap-2"><Button variant="secondary" onClick={exportData}><Download className="mr-2 size-4" />Export data</Button><Button variant="secondary" aria-label="返回记账" title="返回记账" onClick={() => router.push("/")}><ReceiptText className="size-5" /></Button><Button onClick={() => { setForm(blank); setEditing(false); setShowForm(true); }}><Plus className="mr-2 size-4" />新增流水</Button></div></div>
+  return <main className="stocks-page mx-auto max-w-7xl px-4 py-8 text-slate-100"><div className="mb-6 flex items-end justify-between"><div><h1 className="text-3xl font-bold">股票记录</h1></div><div className="flex flex-wrap justify-end gap-2"><Button variant="secondary" onClick={() => void syncStockPrices()} disabled={stockPriceSyncing}><RefreshCw className={`mr-2 size-4 ${stockPriceSyncing ? "animate-spin" : ""}`} />{stockPriceSyncing ? "正在更新..." : "刷新股票 Asset"}</Button><Button variant="secondary" onClick={exportData}><Download className="mr-2 size-4" />Export data</Button><Button variant="secondary" aria-label="返回记账" title="返回记账" onClick={() => router.push("/")}><ReceiptText className="size-5" /></Button><Button onClick={() => { setForm(blank); setEditing(false); setShowForm(true); }}><Plus className="mr-2 size-4" />新增流水</Button></div></div>
+    {stockPriceSyncResult && <p className={`mb-4 text-sm ${stockPriceSyncResult.ok ? "text-emerald-300" : "text-rose-300"}`} role={stockPriceSyncResult.ok ? "status" : "alert"}>{stockPriceSyncResult.message}</p>}
     <section className="mb-5 grid gap-3 sm:grid-cols-2 lg:grid-cols-5">{[["初始资产", initialAsset ? fmtRm(n(initialAsset)) : "—"], ["现资产", currentAsset ? fmtRm(n(currentAsset)) : "—"], ["已实现盈利", fmt(stats.realized)], ["胜率", stats.winRate === null ? "—" : `${(stats.winRate * 100).toFixed(1)}%`], ["盈亏比", stats.profitFactor === null ? "—" : `${stats.profitFactor.toFixed(2)} : 1`]].map(([label, value]) => <button type="button" key={label} onClick={() => (label === "初始资产" || label === "现资产") && setShowAssetEditor(true)} className="rounded-2xl border border-white/10 bg-white/5 p-4 text-left transition hover:border-cyan-400/50 hover:bg-white/10"><p className="text-xs text-slate-400">{label}</p><p className="mt-1 text-xl font-semibold text-cyan-300">{value}</p>{(label === "初始资产" || label === "现资产") && <p className="mt-2 text-xs text-slate-500">点击编辑</p>}</button>)}</section>
     {showAssetEditor && <section className="mb-5 rounded-2xl border border-cyan-500/30 bg-white/5 p-4"><div className="mb-3 flex items-center justify-between"><h2 className="font-semibold">编辑资产</h2><button type="button" className="text-sm text-slate-400" onClick={() => setShowAssetEditor(false)}>收起</button></div><div className="grid gap-3 sm:grid-cols-2"><label className="text-sm text-slate-300">初始资产<Input type="number" value={initialAsset} onChange={e => setInitialAsset(e.target.value)} placeholder="可选" /></label><label className="text-sm text-slate-300">现资产<Input type="number" value={currentAsset} onChange={e => setCurrentAsset(e.target.value)} placeholder="可选" /></label></div></section>}
     {showForm && <form className="mb-6 rounded-2xl border border-cyan-500/30 bg-slate-900/80 p-5" onSubmit={e => { e.preventDefault(); void save(); }}><div className="mb-4 flex items-center justify-between"><h2 className="font-semibold">{editing ? "编辑流水" : "新增流水"}</h2><button type="button" onClick={() => { setForm(blank); setEditing(false); setShowForm(false); }}>取消</button></div><div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4"><label className="text-sm">{form.action === "建仓" ? "股票标的" : "所属持仓"}{form.action === "建仓" ? <><Select required value={form.symbol} onChange={e => set("symbol", e.target.value)}><option value="">请选择</option>{symbols.map(s => <option key={s}>{s}</option>)}</Select><button type="button" className="mt-1 text-xs text-cyan-300" onClick={() => { const s = prompt("新增股票标的"); if (s?.trim() && !symbols.includes(s.trim())) setSymbols(x => [...x, s.trim()]); }}>+ 新增标的</button></> : <Select required value={form.positionId} onChange={e => { const p = positions.find(x => x.id === e.target.value); setForm(x => ({ ...x, positionId: e.target.value, symbol: p?.root.symbol || "" })); }}><option value="">请选择持仓</option>{parents.map(p => <option key={p.id} value={p.id}>{p.label}</option>)}</Select>}</label><label className="text-sm">操作类型<Select value={form.action} onChange={e => setForm(x => ({...x, action:e.target.value as Action, positionId:e.target.value === "建仓" ? "" : x.positionId}))}>{actions.map(a=><option key={a}>{a}</option>)}</Select></label><label className="text-sm">{buy ? "买入时间" : "卖出时间"}<Input type="date" value={buy ? form.startDate : form.endDate} onChange={e => set(buy ? "startDate" : "endDate", e.target.value)} /></label>{buy ? <><div className="sm:col-span-2 lg:col-span-4 border-t border-white/15 pt-4 font-semibold text-cyan-300">买入 / 加仓</div><label className="text-sm">买入价<Input required type="number" value={form.buyPrice} onChange={e => set("buyPrice",e.target.value)} /></label><label className="text-sm">数量<Input required type="number" value={form.investAmount} onChange={e => set("investAmount",e.target.value)} /></label><label className="text-sm">买入手续费<Input type="number" value={form.buyFee} onChange={e => set("buyFee",e.target.value)} /></label></> : <><div className="sm:col-span-2 lg:col-span-4 border-t border-white/15 pt-4 font-semibold text-rose-300">卖出 / 减仓</div><label className="text-sm">卖出价<Input required type="number" value={form.sellPrice} onChange={e => set("sellPrice",e.target.value)} /></label><label className="text-sm">卖出数量<Input required type="number" value={form.investAmount} onChange={e => set("investAmount",e.target.value)} /></label><label className="text-sm">卖出手续费<Input type="number" value={form.sellFee} onChange={e => set("sellFee",e.target.value)} /></label></>}</div><Button className="mt-5" type="submit">保存流水</Button></form>}

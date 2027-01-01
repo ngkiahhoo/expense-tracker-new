@@ -68,4 +68,6 @@ Twelve Data Basic currently includes 8 API credits per minute and 800 per day;
 each daily time-series symbol uses one credit. Its free plan is for personal
 or internal use, not for redisplaying data to other users or the public. A
 failed quote leaves the previous asset value unchanged. The asset card shows
-the quote date and last sync time.
+the quote date and last sync time. The manual refresh button on the Stocks
+page requires the app access gate (`APP_ACCESS_PASSWORD`) and uses its signed
+session cookie; it never exposes `CRON_SECRET` to the browser.
