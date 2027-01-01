@@ -1147,6 +1147,18 @@ export async function POST(request: Request) {
       );
       return Response.json({ ok: true });
     }
+    const textIncomeHint = message.text.toLowerCase();
+    if (/salary|income|bonus|commission|allowance|gaji|薪水|收入|奖金|花红|津贴/.test(textIncomeHint)) {
+      await saveIncomeAndNotify({
+        token,
+        chatId,
+        amount: parsedText.amount,
+        asset: matchAsset(assets, ""),
+        note: message.text.replace(/^\s*\d+(?:\.\d{1,2})?\s*/i, "").trim(),
+        incomeDate: getTodayDateMY(),
+      });
+      return Response.json({ ok: true });
+    }
     amount = parsedText.amount;
     categoryName = parsedText.categoryName;
   } else {
