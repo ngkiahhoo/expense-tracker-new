@@ -861,12 +861,50 @@ export async function POST(request: Request) {
     }
     if (data.startsWith("editIncome:") && cb.message?.message_id && cbChatId) {
       const incomeId = Number(data.slice("editIncome:".length));
+      if (!Number.isSafeInteger(incomeId) || incomeId <= 0) {
+        await answerCallback(token, cb.id, "❌ 无效的收入记录");
+        return Response.json({ ok: true });
+      }
       const editDb = process.env.NEXT_PUBLIC_SUPABASE_URL && process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY
         ? createClient(process.env.NEXT_PUBLIC_SUPABASE_URL, process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY)
         : null;
-      if (editDb) await saveTelegramConversation(editDb, cbChatId, "waiting_for_edit", { api: "update_income", id: incomeId });
-      await answerCallback(token, cb.id, "请回复 amount: 98 或 note: bonus");
-      await fetch(`${TELEGRAM_API_BASE}/bot${token}/sendMessage`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ chat_id: cbChatId, text: `修改收入 #${incomeId}：\namount: 98\nnote: bonus`, reply_markup: { force_reply: true } }) }).catch(() => null);
+      if (!editDb) {
+        await answerCallback(token, cb.id, "❌ 无法读取收入记录");
+        await replyTelegram(token, cbChatId, "❌ Supabase is not configured; cannot load the income to edit.");
+        return Response.json({ ok: true });
+      }
+      const { data: income, error: incomeError } = await editDb
+        .from("incomes")
+        .select("amount, note, assets(name)")
+        .eq("id", incomeId)
+        .maybeSingle();
+      if (incomeError || !income) {
+        if (incomeError) console.error("Failed to load income for Telegram edit", incomeError);
+        await answerCallback(token, cb.id, "❌ 读取收入记录失败");
+        await replyTelegram(token, cbChatId, incomeError
+          ? `❌ Failed to load income #${incomeId}; cannot start editing.`
+          : `❌ Income #${incomeId} was not found; cannot start editing.`);
+        return Response.json({ ok: true });
+      }
+
+      await saveTelegramConversation(editDb, cbChatId, "waiting_for_edit", { api: "update_income", id: incomeId });
+      await answerCallback(token, cb.id, "请回复需要修改的字段");
+      const currentIncome = income as unknown as {
+        amount: number;
+        note?: string | null;
+        assets?: { name?: string } | null;
+      };
+      const currentAmount = Number(currentIncome.amount);
+      const currentNote = typeof currentIncome.note === "string" && currentIncome.note.trim() ? currentIncome.note.trim() : "（无备注）";
+      const currentAsset = currentIncome.assets?.name ?? "Default Asset";
+      const prompt = [
+        `修改收入 #${incomeId}：`,
+        `当前金额: RM ${currentAmount.toFixed(2)}`,
+        `当前备注: ${currentNote}`,
+        `账户: ${currentAsset}`,
+        "回复要修改的字段，每行一个（例如：amount: 新金额 或 note: 新备注）；未填写的字段保持不变。",
+      ].join("\n");
+      await fetch(`${TELEGRAM_API_BASE}/bot${token}/sendMessage`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ chat_id: cbChatId, text: prompt, reply_markup: { force_reply: true } }) }).catch(() => null);
       return Response.json({ ok: true });
     }
     if (data.startsWith("undo:") && cb.message?.message_id && cbChatId) {

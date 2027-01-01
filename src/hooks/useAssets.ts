@@ -41,7 +41,11 @@ export default function useAssets(selectedMonth: string) {
   useEffect(() => {
     const handler = () => { void fetchAssets(); };
     window.addEventListener("asset:updated", handler);
-    return () => window.removeEventListener("asset:updated", handler);
+    window.addEventListener("focus", handler);
+    return () => {
+      window.removeEventListener("asset:updated", handler);
+      window.removeEventListener("focus", handler);
+    };
   }, [fetchAssets]);
 
   async function saveAsset() {

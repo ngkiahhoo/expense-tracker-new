@@ -39,16 +39,9 @@ async function insertExpensePayload(payload: ExpensePayload) {
     .select("id")
     .single();
 
-  if (!error || !payload.asset_id) return { data, error };
+  if (!error || payload.asset_id == null) return { data, error };
   if (error.code !== "PGRST204") return { data, error };
-
-  const fallbackPayload = { ...payload };
-  delete fallbackPayload.asset_id;
-  return supabase
-    .from("expenses")
-    .insert([fallbackPayload])
-    .select("id")
-    .single();
+  return { data, error };
 }
 
 export async function getAllExpenseRecords(): Promise<Expense[]> {

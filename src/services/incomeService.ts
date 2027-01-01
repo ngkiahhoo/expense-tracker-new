@@ -111,21 +111,31 @@ export async function removeIncome(id: number) {
   const existingIncome = existing as Income;
   const prevAmount = Number(existingIncome.amount || 0);
   const prevCurrency = normalizeCurrency(existingIncome.currency);
-  const { requireMainAsset } = await import("./assetService");
-  const mainAssetError = await requireMainAsset(prevCurrency);
-  if (mainAssetError) return mainAssetError;
+  const assetId = existingIncome.asset_id ?? null;
+  const { adjustAssetValue, adjustDefaultAssetValue, requireMainAsset } = await import("./assetService");
+  if (assetId === null) {
+    const mainAssetError = await requireMainAsset(prevCurrency);
+    if (mainAssetError) return mainAssetError;
+  }
 
   const { error } = await supabase.from("incomes").delete().eq("id", id);
+  if (error) return error;
 
-  if (!error && prevAmount !== 0) {
+  if (prevAmount !== 0) {
     try {
-      const { adjustDefaultAssetValue } = await import("./assetService");
-      await adjustDefaultAssetValue(-prevAmount, prevCurrency);
+      const adjustError = assetId === null
+        ? await adjustDefaultAssetValue(-prevAmount, prevCurrency)
+        : await adjustAssetValue(assetId, -prevAmount, prevCurrency);
+      if (adjustError) {
+        logServiceError("Failed to adjust asset after income delete", adjustError);
+        return adjustError;
+      }
       dispatchAssetUpdated();
     } catch (err) {
       logServiceError("Failed to adjust asset after income delete", err);
+      return err instanceof Error ? err : new Error("Failed to adjust asset after income delete.");
     }
   }
 
-  return error;
+  return null;
 }
