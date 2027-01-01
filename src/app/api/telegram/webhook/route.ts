@@ -622,8 +622,9 @@ async function saveAndNotify(params: {
 
   if (error) {
     console.error("Failed to save expense", error);
-    console.error("Failed to save expense", error);
-    await replyTelegram(token, chatId, "❌ Failed to save expense.");
+    const detail = error instanceof Error ? error.message : String(error);
+    void recordApiCall({ type: "create_expense", stage: "database_insert", payload: { amount, category_id: category.id, asset_id: asset?.id ?? null, expense_date: expenseDate } }, { error: detail });
+    await replyTelegram(token, chatId, `❌ Failed to save expense: ${detail.slice(0, 180)}`);
     return { ok: false as const };
   }
 
