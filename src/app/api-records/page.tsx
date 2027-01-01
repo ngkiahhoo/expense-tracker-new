@@ -11,7 +11,7 @@ function format(value: unknown) {
   try { return JSON.stringify(value, null, 2); } catch { return String(value); }
 }
 
-function methodOf(request: unknown, response: unknown) {
+function methodOf(request: unknown, response?: unknown) {
   let responseRow: Record<string, unknown> | null = null;
   if (response && typeof response === "object") responseRow = response as Record<string, unknown>;
   else if (typeof response === "string") {
