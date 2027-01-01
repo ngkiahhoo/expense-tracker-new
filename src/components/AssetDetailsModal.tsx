@@ -50,6 +50,9 @@ export default function AssetDetailsModal({
       asset.stock_position_id === position.positionId && asset.id !== assets.assetEditingId
     )
   );
+  const selectedStockPosition = assets.stockPositions.find(
+    (position) => position.positionId === assets.stockPositionId,
+  );
   return (
     <OverlayPortal>
     <div className={overlayStyles.backdrop} role="dialog" aria-modal="true" aria-label="Asset Details">
@@ -137,8 +140,15 @@ export default function AssetDetailsModal({
               >
                 <option value="">Manual asset</option>
                 {availableStockPositions.map((position) => (
-                  <option key={position.positionId} value={position.positionId}>
+                  <option
+                    key={position.positionId}
+                    value={position.positionId}
+                    disabled={!position.apiSymbol || !position.exchange || !position.quoteCurrency}
+                  >
                     {position.symbol} · {position.shares} shares
+                    {position.apiSymbol
+                      ? ` · ${position.apiSymbol} @ ${position.exchange}`
+                      : " · 先在股票页面登记行情代码"}
                   </option>
                 ))}
                 {assets.stockPositionId && !assets.stockPositions.some((position) => position.positionId === assets.stockPositionId) && (
@@ -189,38 +199,11 @@ export default function AssetDetailsModal({
 
             {assets.stockPositionId && (
               <>
-                <div className="mt-3 grid gap-3 sm:grid-cols-2">
-                  <label className="text-sm">
-                    Twelve Data symbol
-                    <Input
-                      className="mt-1"
-                      value={assets.stockApiSymbol}
-                      onChange={(event) => assets.setStockApiSymbol(event.target.value)}
-                      placeholder="NVDA or SKHY"
-                    />
-                  </label>
-                  <label className="text-sm">
-                    US exchange
-                    <Input
-                      className="mt-1"
-                      value={assets.stockExchange}
-                      onChange={(event) => assets.setStockExchange(event.target.value.toUpperCase())}
-                      placeholder="NASDAQ or NYSE"
-                    />
-                  </label>
-                  <label className="text-sm">
-                    Quote currency
-                    <Input
-                      className="mt-1"
-                      value={assets.stockQuoteCurrency}
-                      onChange={(event) => assets.setStockQuoteCurrency(event.target.value.toUpperCase())}
-                      placeholder="USD or KRW"
-                      maxLength={3}
-                    />
-                  </label>
-                </div>
                 <p className="mt-2 text-xs text-zinc-400">
-                  Market value is fetched once per weekday after market close and converted to the asset currency. The first automatic update runs at the next scheduled sync.
+                  {selectedStockPosition?.apiSymbol
+                    ? `行情代码：${selectedStockPosition.apiSymbol} @ ${selectedStockPosition.exchange} (${selectedStockPosition.quoteCurrency})。`
+                    : "请先在股票页面登记此标的的 Twelve Data 代码、交易所和报价币种。"}
+                  {" "}Asset 会在工作日自动更新，并换算为所选 Asset 币种。
                 </p>
               </>
             )}

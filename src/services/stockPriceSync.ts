@@ -11,9 +11,13 @@ type StockAsset = {
   id: number;
   currency: string;
   stock_position_id: string;
-  stock_api_symbol: string | null;
-  stock_exchange: string | null;
-  stock_quote_currency: string | null;
+};
+
+type StockInstrument = {
+  name: string;
+  api_symbol: string;
+  exchange: string;
+  quote_currency: string;
 };
 
 type StockQuote = {
@@ -73,7 +77,7 @@ export async function syncStockAssetPrices(): Promise<StockPriceSyncResult> {
   const supabase = createClient(supabaseUrl, supabaseKey);
   const { data: linkedAssets, error: assetsError } = await supabase
     .from("assets")
-    .select("id, currency, stock_position_id, stock_api_symbol, stock_exchange, stock_quote_currency")
+    .select("id, currency, stock_position_id")
     .not("stock_position_id", "is", null);
 
   if (assetsError) throw new Error(`Could not load linked stock assets: ${assetsError.message}`);
@@ -90,6 +94,17 @@ export async function syncStockAssetPrices(): Promise<StockPriceSyncResult> {
 
   const positions = calculateOpenStockPositions((tradeRows ?? []) as StockTradeForValuation[]);
   const positionById = new Map(positions.map((position) => [position.positionId, position]));
+  const symbolNames = [...new Set(positions.map((position) => position.symbol))];
+  const { data: instrumentRows, error: instrumentsError } = symbolNames.length > 0
+    ? await supabase
+      .from("stock_instruments")
+      .select("name, api_symbol, exchange, quote_currency")
+      .in("name", symbolNames)
+    : { data: [], error: null };
+  if (instrumentsError) throw new Error(`Could not load stock ticker mappings: ${instrumentsError.message}`);
+  const instrumentByName = new Map(
+    ((instrumentRows ?? []) as StockInstrument[]).map((instrument) => [instrument.name, instrument]),
+  );
   const quoteCache = new Map<string, Promise<StockQuote>>();
   const fxCache = new Map<string, Promise<number>>();
   const updated: StockPriceSyncResult["updated"] = [];
@@ -97,9 +112,10 @@ export async function syncStockAssetPrices(): Promise<StockPriceSyncResult> {
 
   for (const asset of assets) {
     const position = positionById.get(asset.stock_position_id);
-    const apiSymbol = asset.stock_api_symbol?.trim();
-    const exchange = asset.stock_exchange?.trim().toUpperCase();
-    const quoteCurrency = asset.stock_quote_currency?.trim().toUpperCase();
+    const instrument = position ? instrumentByName.get(position.symbol) : undefined;
+    const apiSymbol = instrument?.api_symbol?.trim();
+    const exchange = instrument?.exchange?.trim().toUpperCase();
+    const quoteCurrency = instrument?.quote_currency?.trim().toUpperCase();
     const assetCurrency = asset.currency?.trim().toUpperCase();
 
     if (!position || position.shares <= 0) {
@@ -107,7 +123,11 @@ export async function syncStockAssetPrices(): Promise<StockPriceSyncResult> {
       continue;
     }
     if (!apiSymbol || !exchange || !quoteCurrency || !assetCurrency) {
-      errors.push({ assetId: asset.id, symbol: position.symbol, error: "Twelve Data ticker, exchange, and quote currency must be configured." });
+      errors.push({
+        assetId: asset.id,
+        symbol: position.symbol,
+        error: `No complete Twelve Data mapping is registered for ${position.symbol}.`,
+      });
       continue;
     }
 
@@ -158,6 +178,9 @@ export async function syncStockAssetPrices(): Promise<StockPriceSyncResult> {
         .from("assets")
         .update({
           current_value: marketValue,
+          stock_api_symbol: apiSymbol,
+          stock_exchange: exchange,
+          stock_quote_currency: quoteCurrency,
           stock_last_price: quote.close,
           stock_price_date: quote.date,
           stock_price_updated_at: fetchedAt,

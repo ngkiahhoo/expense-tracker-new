@@ -13,23 +13,6 @@ export interface OpenStockPosition {
   shares: number;
 }
 
-export interface StockQuoteDefaults {
-  apiSymbol: string;
-  quoteCurrency: string;
-  exchange: string;
-}
-
-const stockQuoteDefaults: Record<string, StockQuoteDefaults> = {
-  "sk海力士": { apiSymbol: "SKHY", quoteCurrency: "USD", exchange: "NASDAQ" },
-  nvidia: { apiSymbol: "NVDA", quoteCurrency: "USD", exchange: "NASDAQ" },
-  broadcom: { apiSymbol: "AVGO", quoteCurrency: "USD", exchange: "NASDAQ" },
-  google: { apiSymbol: "GOOGL", quoteCurrency: "USD", exchange: "NASDAQ" },
-};
-
-export function getStockQuoteDefaults(symbol: string): StockQuoteDefaults | null {
-  return stockQuoteDefaults[symbol.trim().toLowerCase()] ?? null;
-}
-
 export function calculateOpenStockPositions(
   trades: StockTradeForValuation[],
 ): OpenStockPosition[] {

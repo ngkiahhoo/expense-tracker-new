@@ -11,13 +11,11 @@ import {
 import type { Asset, AssetPayload } from "@/types/asset";
 import type { Currency } from "@/types/currency";
 import { DEFAULT_CURRENCY, normalizeCurrency } from "@/utils/currency";
-import { getOpenStockPositions } from "@/services/stockPositionService";
-import type { OpenStockPosition } from "@/utils/stockValuation";
-import { getStockQuoteDefaults } from "@/utils/stockValuation";
+import { getOpenStockPositions, type StockPositionOption } from "@/services/stockPositionService";
 
 export default function useAssets(selectedMonth: string) {
   const [assets, setAssets] = useState<Asset[]>([]);
-  const [stockPositions, setStockPositions] = useState<OpenStockPosition[]>([]);
+  const [stockPositions, setStockPositions] = useState<StockPositionOption[]>([]);
   const [stockPositionsError, setStockPositionsError] = useState("");
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
@@ -92,12 +90,11 @@ export default function useAssets(selectedMonth: string) {
     const position = stockPositions.find((item) => item.positionId === id);
     if (!position) return;
 
-    const defaults = getStockQuoteDefaults(position.symbol);
     setAssetName(`${position.symbol} (${position.positionId.slice(0, 8)})`);
     setAssetValue("0");
-    setStockApiSymbol(defaults?.apiSymbol ?? "");
-    setStockExchange(defaults?.exchange ?? "");
-    setStockQuoteCurrency(defaults?.quoteCurrency ?? "");
+    setStockApiSymbol(position.apiSymbol ?? "");
+    setStockExchange(position.exchange ?? "");
+    setStockQuoteCurrency(position.quoteCurrency ?? "");
   }
 
   async function saveAsset() {
@@ -108,26 +105,30 @@ export default function useAssets(selectedMonth: string) {
       setError("");
 
       const linkedToStock = Boolean(stockPositionId);
+      const selectedStockPosition = stockPositions.find((position) => position.positionId === stockPositionId);
+      const selectedApiSymbol = selectedStockPosition?.apiSymbol ?? stockApiSymbol;
+      const selectedExchange = selectedStockPosition?.exchange ?? stockExchange;
+      const selectedQuoteCurrency = selectedStockPosition?.quoteCurrency ?? stockQuoteCurrency;
       if (!assetName.trim() || (!linkedToStock && assetValue === "")) {
         const msg = "Please fill in the asset name and current value.";
         setError(msg);
         return { success: false, error: msg };
       }
 
-      if (linkedToStock && !stockApiSymbol.trim()) {
-        const msg = "Enter the Twelve Data symbol for this stock (for example, NVDA).";
+      if (linkedToStock && !selectedApiSymbol.trim()) {
+        const msg = "Register a Twelve Data symbol for this stock on the Stocks page first.";
         setError(msg);
         return { success: false, error: msg };
       }
 
-      if (linkedToStock && !stockExchange.trim()) {
-        const msg = "Enter the US exchange for this stock (for example, NASDAQ or NYSE).";
+      if (linkedToStock && !selectedExchange.trim()) {
+        const msg = "Register the US exchange for this stock on the Stocks page first.";
         setError(msg);
         return { success: false, error: msg };
       }
 
-      if (linkedToStock && !/^[A-Za-z]{3}$/.test(stockQuoteCurrency.trim())) {
-        const msg = "Enter a three-letter quote currency such as USD or KRW.";
+      if (linkedToStock && !/^[A-Za-z]{3}$/.test(selectedQuoteCurrency.trim())) {
+        const msg = "Register a three-letter quote currency for this stock on the Stocks page first.";
         setError(msg);
         return { success: false, error: msg };
       }
@@ -145,9 +146,9 @@ export default function useAssets(selectedMonth: string) {
         currency: assetCurrency,
         note: assetNote,
         stock_position_id: stockPositionId || null,
-        stock_api_symbol: linkedToStock ? stockApiSymbol.trim().toUpperCase() : null,
-        stock_exchange: linkedToStock ? stockExchange.trim().toUpperCase() : null,
-        stock_quote_currency: linkedToStock ? stockQuoteCurrency.trim().toUpperCase() : null,
+        stock_api_symbol: linkedToStock ? selectedApiSymbol.trim().toUpperCase() : null,
+        stock_exchange: linkedToStock ? selectedExchange.trim().toUpperCase() : null,
+        stock_quote_currency: linkedToStock ? selectedQuoteCurrency.trim().toUpperCase() : null,
         stock_last_price: linkedToStock && stockLastPrice ? Number(stockLastPrice) : null,
         stock_price_date: linkedToStock ? stockPriceDate || null : null,
         stock_price_updated_at: linkedToStock ? stockPriceUpdatedAt || null : null,
@@ -192,15 +193,16 @@ export default function useAssets(selectedMonth: string) {
   }
 
   function startEditAsset(asset: Asset) {
+    const position = stockPositions.find((item) => item.positionId === asset.stock_position_id);
     setAssetEditingId(asset.id);
     setAssetName(asset.name);
     setAssetValue(String(asset.current_value));
     setAssetCurrency(normalizeCurrency(asset.currency));
     setAssetNote(asset.note || "");
     setStockPositionId(asset.stock_position_id ?? "");
-    setStockApiSymbol(asset.stock_api_symbol ?? "");
-    setStockExchange(asset.stock_exchange ?? "");
-    setStockQuoteCurrency(asset.stock_quote_currency ?? "");
+    setStockApiSymbol(position?.apiSymbol ?? asset.stock_api_symbol ?? "");
+    setStockExchange(position?.exchange ?? asset.stock_exchange ?? "");
+    setStockQuoteCurrency(position?.quoteCurrency ?? asset.stock_quote_currency ?? "");
     setStockLastPrice(asset.stock_last_price == null ? "" : String(asset.stock_last_price));
     setStockPriceDate(asset.stock_price_date ?? "");
     setStockPriceUpdatedAt(asset.stock_price_updated_at ?? "");
@@ -294,11 +296,8 @@ export default function useAssets(selectedMonth: string) {
     stockPositionId,
     selectStockPosition,
     stockApiSymbol,
-    setStockApiSymbol,
     stockExchange,
-    setStockExchange,
     stockQuoteCurrency,
-    setStockQuoteCurrency,
     startEditAsset,
     saveAsset,
     deleteAssetById,
