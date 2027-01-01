@@ -398,7 +398,7 @@ async function parseReceiptWithGemini(
       parsed.amount = actionArgs.amount ?? parsed.amount;
       parsed.note = actionArgs.note ?? parsed.note;
       parsed.assetName = actionArgs.asset_name ?? actionArgs.assetName ?? parsed.assetName;
-      parsed.incomeDate = actionArgs.income_date ?? actionArgs.date ?? parsed.incomeDate;
+      parsed.incomeDate = actionArgs.income_date ?? actionArgs.incomeDate ?? actionArgs.date ?? parsed.incomeDate;
     }
     if (typeof parsed.api === "string" && parsed.api === "create_expense") {
       parsed.kind = "expense";
@@ -406,7 +406,7 @@ async function parseReceiptWithGemini(
       parsed.note = actionArgs.note ?? parsed.note;
       parsed.categoryName = actionArgs.category ?? actionArgs.category_name ?? actionArgs.categoryName ?? parsed.categoryName;
       parsed.assetName = actionArgs.asset_name ?? actionArgs.assetName ?? parsed.assetName;
-      parsed.expenseDate = actionArgs.expense_date ?? actionArgs.date ?? parsed.expenseDate;
+      parsed.expenseDate = actionArgs.expense_date ?? actionArgs.expenseDate ?? actionArgs.date ?? parsed.expenseDate;
     }
     if (parsed.kind === "clarify" && typeof (parsed as { question?: unknown }).question === "string") {
       const question = ((parsed as { question: string }).question || "").trim();
