@@ -348,7 +348,10 @@ async function parseReceiptWithGemini(
     const rawDate = typeof parsed.expenseDate === "string" ? parsed.expenseDate.trim() : "";
     const expenseDate = /^\d{4}-\d{2}-\d{2}$/.test(rawDate) ? rawDate : today;
 
-    if (parsed.kind === "income") {
+    // A clear income caption/note must never fall through to the expense flow,
+    // even if Gemini returned an incorrect kind.
+    const incomeHint = `${caption ?? ""} ${note}`.toLowerCase();
+    if (parsed.kind === "income" || /salary|income|received|credited|deposit|gaji|薪水|收入|到账|入账/.test(incomeHint)) {
       const rawIncomeDate = typeof parsed.incomeDate === "string" ? parsed.incomeDate.trim() : "";
       return { ok: true, kind: "income", amount, note, assetName, categoryName: "", expenseDate: today, incomeDate: /^\d{4}-\d{2}-\d{2}$/.test(rawIncomeDate) ? rawIncomeDate : today };
     }
