@@ -202,7 +202,7 @@ export default function AssetDetailsModal({
                 <p className="mt-2 text-xs text-zinc-400">
                   {selectedStockPosition?.apiSymbol
                     ? `行情代码：${selectedStockPosition.apiSymbol} @ ${selectedStockPosition.exchange} (${selectedStockPosition.quoteCurrency})。`
-                    : "请先在股票页面登记此标的的 Twelve Data 代码、交易所和报价币种。"}
+                    : "请先在股票页面登记此标的的 Twelve Data 代码和交易所。"}
                   {" "}Asset 会在工作日自动更新，并换算为所选 Asset 币种。
                 </p>
               </>

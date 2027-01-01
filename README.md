@@ -63,9 +63,10 @@ version of this migration, run this updated SQL again. In Vercel, set
 cron requests daily prices at 00:30 UTC (08:30 Malaysia time), converts quote
 currencies to the linked asset currency using Frankfurter reference rates, and
 updates only linked stock assets. Register each stock once from the Stocks
-page with its display name, Twelve Data symbol, exchange, and quote currency.
-New trades, Asset linking, and price sync all reuse that saved mapping; ticker
-codes are not hardcoded in the app.
+page with its display name, Twelve Data symbol, and exchange. The quote
+currency is automatically set to USD for US stocks. New trades,
+Asset linking, and price sync all reuse that saved mapping; ticker codes are
+not hardcoded in the app.
 
 Twelve Data Basic currently includes 8 API credits per minute and 800 per day;
 each daily time-series symbol uses one credit. Its free plan is for personal

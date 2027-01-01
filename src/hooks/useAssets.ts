@@ -128,7 +128,7 @@ export default function useAssets(selectedMonth: string) {
       }
 
       if (linkedToStock && !/^[A-Za-z]{3}$/.test(selectedQuoteCurrency.trim())) {
-        const msg = "Register a three-letter quote currency for this stock on the Stocks page first.";
+        const msg = "The registered stock mapping must have a valid quote currency.";
         setError(msg);
         return { success: false, error: msg };
       }

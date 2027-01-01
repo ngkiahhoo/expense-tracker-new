@@ -33,7 +33,6 @@ export default function StocksPage() {
   const [instrumentName, setInstrumentName] = useState("");
   const [instrumentApiSymbol, setInstrumentApiSymbol] = useState("");
   const [instrumentExchange, setInstrumentExchange] = useState("");
-  const [instrumentCurrency, setInstrumentCurrency] = useState("USD");
   const [instrumentSaving, setInstrumentSaving] = useState(false);
   const [stockInstrumentError, setStockInstrumentError] = useState("");
 
@@ -120,7 +119,6 @@ export default function StocksPage() {
     setInstrumentName("");
     setInstrumentApiSymbol("");
     setInstrumentExchange("");
-    setInstrumentCurrency("USD");
     setStockInstrumentError("");
     setShowInstrumentForm(true);
   }
@@ -128,9 +126,8 @@ export default function StocksPage() {
     const name = instrumentName.trim();
     const apiSymbol = instrumentApiSymbol.trim().toUpperCase();
     const exchange = instrumentExchange.trim().toUpperCase();
-    const quoteCurrency = instrumentCurrency.trim().toUpperCase();
-    if (!name || !apiSymbol || !exchange || !/^[A-Z]{3}$/.test(quoteCurrency)) {
-      setStockInstrumentError("请填写股票名称、Twelve Data 代码、交易所和三位报价币种。");
+    if (!name || !apiSymbol || !exchange) {
+      setStockInstrumentError("请填写股票名称、Twelve Data 代码和交易所。");
       return;
     }
     if (stockInstruments.some((instrument) => instrument.name.toLowerCase() === name.toLowerCase())) {
@@ -143,7 +140,7 @@ export default function StocksPage() {
     try {
       const { data, error } = await supabase
         .from("stock_instruments")
-        .insert({ name, api_symbol: apiSymbol, exchange, quote_currency: quoteCurrency })
+        .insert({ name, api_symbol: apiSymbol, exchange, quote_currency: "USD" })
         .select("name,api_symbol,exchange,quote_currency")
         .single();
       if (error) {
@@ -172,13 +169,12 @@ export default function StocksPage() {
           <button type="button" className="text-sm text-slate-400" onClick={() => setShowInstrumentForm(false)}>取消</button>
         </div>
         {stockInstrumentError && <p className="mb-3 text-sm text-rose-300" role="alert">{stockInstrumentError}</p>}
-        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
           <label className="text-sm">股票名称<Input required value={instrumentName} onChange={(event) => setInstrumentName(event.target.value)} placeholder="Nvidia" /></label>
           <label className="text-sm">Twelve Data 代码<Input required value={instrumentApiSymbol} onChange={(event) => setInstrumentApiSymbol(event.target.value.toUpperCase())} placeholder="NVDA" /></label>
           <label className="text-sm">交易所<Input required value={instrumentExchange} onChange={(event) => setInstrumentExchange(event.target.value.toUpperCase())} placeholder="NASDAQ" /></label>
-          <label className="text-sm">报价币种<Input required maxLength={3} value={instrumentCurrency} onChange={(event) => setInstrumentCurrency(event.target.value.toUpperCase())} placeholder="USD" /></label>
         </div>
-        <p className="mt-2 text-xs text-slate-400">之后新增持仓和关联 Asset 会复用此行情代码，不需要在每个 Asset 重复填写。</p>
+        <p className="mt-2 text-xs text-slate-400">报价币种固定为 USD。之后新增持仓和关联 Asset 会复用此行情代码，不需要在每个 Asset 重复填写。</p>
         <Button className="mt-4" type="submit" disabled={instrumentSaving}>{instrumentSaving ? "保存中..." : "保存股票标的"}</Button>
       </form>
     )}
