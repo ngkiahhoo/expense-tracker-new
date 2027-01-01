@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { Trash2, Upload } from "lucide-react";
+import { Trash2, Upload, Pencil, Eye } from "lucide-react";
 import { supabase } from "@/lib/supabase";
 import { Button } from "@/components/ui/Button";
 import { Input } from "@/components/ui/Field";
@@ -10,7 +10,7 @@ type ReceiptTemplate = {
   id: number;
   title: string;
   description: string;
-  image_data_url: string;
+  image_data_url: string | null;
 };
 
 async function compressImageToDataUrl(file: File): Promise<string> {
@@ -37,6 +37,8 @@ export default function ReceiptTemplatesPanel() {
   const [imageDataUrl, setImageDataUrl] = useState("");
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
+  const [editingId, setEditingId] = useState<number | null>(null);
+  const [reading, setReading] = useState<ReceiptTemplate | null>(null);
 
   async function loadTemplates() {
     const { data, error: fetchErr } = await supabase
@@ -67,19 +69,21 @@ export default function ReceiptTemplatesPanel() {
   }
 
   async function handleSave() {
-    if (!description.trim() || !imageDataUrl) {
-      setError("Please upload an image and enter a description.");
+    if (!description.trim()) {
+      setError("Please enter a description.");
       return;
     }
     setSaving(true);
     setError("");
-    const { error: insertErr } = await supabase.from("receipt_templates").insert([
-      {
+    const row = {
         title: title.trim() || "Receipt Template",
         description: description.trim(),
-        image_data_url: imageDataUrl,
-      },
-    ]);
+        image_data_url: imageDataUrl || null,
+      };
+    const result = editingId
+      ? await supabase.from("receipt_templates").update(row).eq("id", editingId)
+      : await supabase.from("receipt_templates").insert([row]);
+    const insertErr = result.error;
     setSaving(false);
     if (insertErr) {
       setError(insertErr.message);
@@ -88,6 +92,7 @@ export default function ReceiptTemplatesPanel() {
     setTitle("");
     setDescription("");
     setImageDataUrl("");
+    setEditingId(null);
     await loadTemplates();
   }
 
@@ -144,7 +149,7 @@ export default function ReceiptTemplatesPanel() {
               className="flex items-start gap-3 rounded-xl border border-white/10 bg-black/30 p-3"
             >
               <img
-                src={tpl.image_data_url}
+                src={tpl.image_data_url || undefined}
                 alt={tpl.title}
                 className="size-14 shrink-0 rounded-lg object-cover"
               />
@@ -153,7 +158,10 @@ export default function ReceiptTemplatesPanel() {
                 <p className="line-clamp-2 text-xs text-zinc-400">{tpl.description}</p>
               </div>
               <button
-                type="button"
+                type="button" onClick={() => setReading(tpl)} className="rounded-lg p-1.5 text-zinc-400 hover:text-white" aria-label="Read template"><Eye className="size-4" /></button>
+              <button
+                type="button" onClick={() => { setEditingId(tpl.id); setTitle(tpl.title); setDescription(tpl.description); setImageDataUrl(tpl.image_data_url || ""); }} className="rounded-lg p-1.5 text-zinc-400 hover:text-white" aria-label="Edit template"><Pencil className="size-4" /></button>
+              <button
                 onClick={() => void handleDelete(tpl.id)}
                 className="rounded-lg p-1.5 text-zinc-400 hover:bg-rose-500/20 hover:text-rose-400"
                 aria-label="Delete template"
@@ -164,6 +172,7 @@ export default function ReceiptTemplatesPanel() {
           ))}
         </div>
       )}
+      {reading && <div className="rounded-xl border border-white/10 p-3"><p className="font-semibold">{reading.title}</p><p className="mt-2 text-sm text-zinc-300">{reading.description}</p>{reading.image_data_url && <img src={reading.image_data_url} alt={reading.title} className="mt-3 max-h-80 rounded-lg object-contain" />}<Button type="button" size="sm" className="mt-3" onClick={() => setReading(null)}>Close</Button></div>}
     </div>
   );
 }

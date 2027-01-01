@@ -38,8 +38,9 @@ export async function createIncome(payload: IncomePayload) {
 
   if (!error) {
     try {
-      const { adjustDefaultAssetValue } = await import("./assetService");
-      await adjustDefaultAssetValue(
+      const { adjustDefaultAssetValue, adjustAssetValue } = await import("./assetService");
+      const adjust = payload.asset_id ? (delta: number) => adjustAssetValue(payload.asset_id as number, delta, normalizeCurrency(payload.currency)) : adjustDefaultAssetValue;
+      await adjust(
         Number(payload.amount || 0),
         normalizeCurrency(payload.currency)
       );

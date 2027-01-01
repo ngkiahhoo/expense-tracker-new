@@ -1,6 +1,7 @@
 import { createClient } from "@supabase/supabase-js";
 import { createExpense, removeExpense, updateExpense } from "@/services/expenseService";
 import { changePaymentInstallment, savePaymentPlan } from "@/services/paymentPlanService";
+import { createIncome } from "@/services/incomeService";
 
 export const dynamic = "force-dynamic";
 
@@ -165,6 +166,7 @@ type GeminiParsedResult =
       assetName: string;
       expenseDate: string;
     }
+  | { ok: true; kind: "income"; amount: number; note: string; assetName: string; incomeDate: string; categoryName: string; expenseDate: string }
   | {
       ok: true;
       kind: "paylater";
@@ -223,6 +225,8 @@ async function parseReceiptWithGemini(
     'If the image matches a Reference example or clearly looks like a PayLater/Installment bill (e.g. Shopee SPayLater or Grab Postpaid), directly return {"kind":"paylater","planName":string,"updates":[{"dueDate":"YYYY-MM-DD","amount":number}]} without asking. You MUST include planName and non-empty updates; never return {"kind":"paylater"} alone.',
     'Only return {"kind":"clarify","question":"..."} if the image is completely unreadable or you genuinely cannot tell the amount/type at all.',
     'If (A) single purchase receipt: return ONLY JSON {"kind":"expense","amount":number,"categoryName":string,"note":string,"assetName":string,"expenseDate":"YYYY-MM-DD"}.',
+    'If the screenshot is money credited into a bank account or e-wallet (salary, transfer received, deposit, top-up received), return ONLY JSON {"kind":"income","amount":number,"note":string,"assetName":string,"incomeDate":"YYYY-MM-DD"}; use the matching bank/e-wallet asset. This is income, not an expense. Consult Reference examples and their descriptions first.',
+    'Food rule: normal receipt food goes to Food (Need), but if the food total is greater than 40, classify it as Delicious (Want) when that category exists.',
     "- amount: positive total number (e.g. -RM38.30 -> 38.30). If not found, 0.",
     "- note: short merchant or item name (e.g. '99 Speedmart'), or empty string if unclear.",
     "- assetName: best matching asset from Available assets, or empty string if unclear.",
@@ -306,6 +310,7 @@ async function parseReceiptWithGemini(
       note?: unknown;
       assetName?: unknown;
       expenseDate?: unknown;
+      incomeDate?: unknown;
     };
     if (parsed.kind === "clarify" && typeof (parsed as { question?: unknown }).question === "string") {
       const question = ((parsed as { question: string }).question || "").trim();
@@ -342,6 +347,11 @@ async function parseReceiptWithGemini(
     const assetName = typeof parsed.assetName === "string" ? parsed.assetName.trim() : "";
     const rawDate = typeof parsed.expenseDate === "string" ? parsed.expenseDate.trim() : "";
     const expenseDate = /^\d{4}-\d{2}-\d{2}$/.test(rawDate) ? rawDate : today;
+
+    if (parsed.kind === "income") {
+      const rawIncomeDate = typeof parsed.incomeDate === "string" ? parsed.incomeDate.trim() : "";
+      return { ok: true, kind: "income", amount, note, assetName, categoryName: "", expenseDate: today, incomeDate: /^\d{4}-\d{2}-\d{2}$/.test(rawIncomeDate) ? rawIncomeDate : today };
+    }
 
     return { ok: true, kind: "expense", amount, categoryName, note, assetName, expenseDate };
   } catch {
@@ -557,6 +567,12 @@ async function saveAndNotify(params: {
     (latestRow as { id?: number } | null)?.id ?? null,
   );
   return { ok: true as const };
+}
+
+async function saveIncomeAndNotify(params: { token:string; chatId:string; amount:number; asset:AssetRow|null; note:string; incomeDate:string }) {
+  const error = await createIncome({ amount: params.amount, currency: "MYR", note: params.note || "Telegram income", income_date: params.incomeDate, asset_id: params.asset?.id ?? null } as never);
+  if (error) { await replyTelegram(params.token, params.chatId, "❌ Failed to save income."); return; }
+  await replyTelegram(params.token, params.chatId, `✅ Added income RM ${params.amount.toFixed(2)}\n📝 ${params.note || "Income"}\n💳 ${params.asset?.name ?? "Default Asset"}`, null);
 }
 
 export async function POST(request: Request) {
@@ -1004,6 +1020,10 @@ export async function POST(request: Request) {
       return Response.json({ ok: true });
     }
     amount = geminiResult.amount;
+    if (geminiResult.kind === "income") {
+      await saveIncomeAndNotify({ token, chatId, amount: geminiResult.amount, asset: matchAsset(assets, geminiResult.assetName), note: geminiResult.note, incomeDate: geminiResult.incomeDate });
+      return Response.json({ ok: true });
+    }
     categoryName = geminiResult.categoryName;
     note = geminiResult.note;
     assetName = geminiResult.assetName;

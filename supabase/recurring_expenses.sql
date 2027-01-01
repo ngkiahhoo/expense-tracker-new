@@ -18,6 +18,9 @@ alter table public.recurring_expenses
 add column if not exists repeat_day integer default 1;
 
 alter table public.recurring_expenses
+add column if not exists repeat_count integer;
+
+alter table public.recurring_expenses
 add column if not exists is_active boolean default true;
 
 alter table public.recurring_expenses

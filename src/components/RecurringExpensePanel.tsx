@@ -43,6 +43,8 @@ interface RecurringExpensePanelProps {
   setRecurringRepeatDay: (value: string) => void;
   recurringIsActive: boolean;
   setRecurringIsActive: (value: boolean) => void;
+  recurringRepeatCount: string;
+  setRecurringRepeatCount: (value: string) => void;
   recurringCurrency: Currency;
   setRecurringCurrency: (value: Currency) => void;
   recurringEditingId: number | null;
@@ -77,6 +79,8 @@ export default function RecurringExpensePanel({
   setRecurringRepeatDay,
   recurringIsActive,
   setRecurringIsActive,
+  recurringRepeatCount,
+  setRecurringRepeatCount,
   recurringCurrency,
   setRecurringCurrency,
   recurringEditingId,
@@ -164,6 +168,8 @@ export default function RecurringExpensePanel({
             onChange={(event) => setRecurringAmount(event.target.value)}
           />
         </div>
+
+        <Input type="number" min="1" placeholder="Stop after how many months (blank = forever)" value={recurringRepeatCount} onChange={(event) => setRecurringRepeatCount(event.target.value)} />
 
         <Textarea
           placeholder="Description"

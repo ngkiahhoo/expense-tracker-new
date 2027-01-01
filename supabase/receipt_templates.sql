@@ -2,7 +2,7 @@ create table if not exists public.receipt_templates (
   id bigint generated always as identity primary key,
   title text not null default '',
   description text not null,
-  image_data_url text not null,
+  image_data_url text,
   created_at timestamptz not null default now()
 );
 

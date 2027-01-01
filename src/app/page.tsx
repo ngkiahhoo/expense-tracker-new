@@ -256,6 +256,8 @@ export default function Home() {
 
     recurringIsActive,
     setRecurringIsActive,
+    recurringRepeatCount,
+    setRecurringRepeatCount,
 
     recurringCurrency,
     setRecurringCurrency,
@@ -904,6 +906,8 @@ export default function Home() {
                     setRecurringRepeatDay={setRecurringRepeatDay}
                     recurringIsActive={recurringIsActive}
                     setRecurringIsActive={setRecurringIsActive}
+                    recurringRepeatCount={recurringRepeatCount}
+                    setRecurringRepeatCount={setRecurringRepeatCount}
                     recurringCurrency={recurringCurrency}
                     setRecurringCurrency={setRecurringCurrency}
                     recurringEditingId={recurringEditingId}

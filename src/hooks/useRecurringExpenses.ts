@@ -72,6 +72,7 @@ export default function useRecurringExpenses(
     recurringIsActive,
     setRecurringIsActive,
   ] = useState(true);
+  const [recurringRepeatCount, setRecurringRepeatCount] = useState("");
 
   const [
     recurringEditingId,
@@ -112,6 +113,7 @@ export default function useRecurringExpenses(
     );
     setRecurringIsActive(true);
     setRecurringCurrency(activeCurrency);
+    setRecurringRepeatCount("");
   }
 
   const fetchRecurringExpenses = useCallback(async () => {
@@ -166,6 +168,7 @@ export default function useRecurringExpenses(
         name: recurringName,
         repeatDay: recurringRepeatDay,
         assetId: recurringAssetId,
+        repeatCount: recurringRepeatCount,
       });
 
       if (!payload) {
@@ -263,6 +266,7 @@ export default function useRecurringExpenses(
     setRecurringIsActive(
       formValues.isActive
     );
+    setRecurringRepeatCount(formValues.repeatCount);
     setRecurringCurrency(
       normalizeCurrency(recurringExpense.currency)
     );
@@ -323,6 +327,8 @@ export default function useRecurringExpenses(
 
     recurringIsActive,
     setRecurringIsActive,
+    recurringRepeatCount,
+    setRecurringRepeatCount,
 
     recurringCurrency,
     setRecurringCurrency,

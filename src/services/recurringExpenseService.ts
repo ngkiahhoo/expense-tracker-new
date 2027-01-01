@@ -93,6 +93,12 @@ export function isRecurringExpenseDue(
   if (!recurringExpense.is_active) {
     return false;
   }
+  if (recurringExpense.repeat_count && recurringExpense.created_at) {
+    const created = new Date(recurringExpense.created_at);
+    const target = new Date(`${selectedMonth}-01T00:00:00`);
+    const months = (target.getFullYear() - created.getFullYear()) * 12 + target.getMonth() - created.getMonth();
+    if (months >= recurringExpense.repeat_count) return false;
+  }
 
   const expenseDate =
     getRecurringExpenseDate(

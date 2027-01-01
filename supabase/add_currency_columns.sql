@@ -3,6 +3,8 @@ add column if not exists currency text not null default 'MYR'
 check (currency in ('MYR', 'SGD'));
 
 alter table incomes
+add column if not exists asset_id bigint;
+alter table incomes
 add column if not exists currency text not null default 'MYR'
 check (currency in ('MYR', 'SGD'));
 

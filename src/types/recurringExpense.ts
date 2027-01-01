@@ -19,6 +19,7 @@ export interface RecurringExpense {
   asset_id?: number | null;
 
   repeat_day:number;
+  repeat_count?:number | null;
 
   is_active:boolean;
 
@@ -44,6 +45,7 @@ export interface RecurringExpensePayload {
   asset_id?: number | null;
 
   repeat_day:number;
+  repeat_count?:number | null;
 
   is_active:boolean;
 }

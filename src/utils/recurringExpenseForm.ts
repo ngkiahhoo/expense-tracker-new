@@ -13,6 +13,7 @@ interface RecurringFormValues {
   name:string;
   repeatDay:string;
   assetId:string;
+  repeatCount:string;
 }
 
 export function getRecurringErrorMessage(
@@ -47,9 +48,11 @@ export function buildRecurringExpensePayload({
   name,
   repeatDay,
   assetId,
+  repeatCount,
 }:RecurringFormValues) {
   const numericAmount = Number(amount);
   const numericRepeatDay = Number(repeatDay);
+  const numericRepeatCount = repeatCount ? Number(repeatCount) : null;
 
   if (
     !name.trim() ||
@@ -60,6 +63,7 @@ export function buildRecurringExpensePayload({
     !Number.isInteger(numericRepeatDay) ||
     numericRepeatDay < 1 ||
     numericRepeatDay > 31
+    || (numericRepeatCount !== null && (!Number.isInteger(numericRepeatCount) || numericRepeatCount < 1))
   ) {
     return {
       error: "Please fill name, price, category, and day.",
@@ -76,6 +80,7 @@ export function buildRecurringExpensePayload({
     asset_id: assetId ? Number(assetId) : null,
     repeat_day: numericRepeatDay,
     is_active: isActive,
+    repeat_count: numericRepeatCount,
   };
 
   return {
@@ -96,5 +101,6 @@ export function recurringExpenseToFormValues(
     repeatDay: recurringExpense.repeat_day.toString(),
     currency: recurringExpense.currency,
     assetId: recurringExpense.asset_id ? String(recurringExpense.asset_id) : "",
+    repeatCount: recurringExpense.repeat_count ? String(recurringExpense.repeat_count) : "",
   };
 }

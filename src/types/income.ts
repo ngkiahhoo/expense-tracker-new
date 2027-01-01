@@ -11,4 +11,5 @@ export interface Income {
   note:string;
 
   income_date:string;
+  asset_id?: number | null;
 }
