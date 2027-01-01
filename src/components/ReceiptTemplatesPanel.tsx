@@ -148,11 +148,13 @@ export default function ReceiptTemplatesPanel() {
               key={tpl.id}
               className="flex items-start gap-3 rounded-xl border border-white/10 bg-black/30 p-3"
             >
-              <img
-                src={tpl.image_data_url || undefined}
-                alt={tpl.title}
-                className="size-14 shrink-0 rounded-lg object-cover"
-              />
+              {tpl.image_data_url && (
+                <img
+                  src={tpl.image_data_url}
+                  alt={tpl.title}
+                  className="size-14 shrink-0 rounded-lg object-cover"
+                />
+              )}
               <div className="min-w-0 flex-1">
                 <p className="text-sm font-medium text-white">{tpl.title}</p>
                 <p className="line-clamp-2 text-xs text-zinc-400">{tpl.description}</p>

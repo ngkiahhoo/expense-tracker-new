@@ -274,10 +274,11 @@ async function parseReceiptWithGemini(
     { text: prompt },
   ];
   for (const tpl of templates) {
-    const match = tpl.image_data_url.match(/^data:([^;]+);base64,(.+)$/);
-    if (!match) continue;
     parts.push({ text: `Reference example (${tpl.title}): ${tpl.description}` });
-    parts.push({ inline_data: { mime_type: match[1], data: match[2] } });
+    if (typeof tpl.image_data_url === "string" && tpl.image_data_url.trim()) {
+      const match = tpl.image_data_url.match(/^data:([^;]+);base64,(.+)$/);
+      if (match) parts.push({ inline_data: { mime_type: match[1], data: match[2] } });
+    }
   }
   parts.push({ text: textInput ? "Now analyze the user's text message:" : "Now analyze the user's new image:" });
   if (image) parts.push({ inline_data: { mime_type: image.mimeType, data: image.base64 } });
