@@ -28,7 +28,17 @@ async function recordApiCall(request: unknown, response: unknown) {
   const key = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
   if (!url || !key) return;
   try {
-    await createClient(url, key).from("api_records").insert({ request, response, time: new Date().toISOString() });
+    let responseObject: Record<string, unknown> | null = null;
+    if (response && typeof response === "object") responseObject = response as Record<string, unknown>;
+    else if (typeof response === "string") {
+      try {
+        const parsed = JSON.parse(response) as unknown;
+        if (parsed && typeof parsed === "object") responseObject = parsed as Record<string, unknown>;
+      } catch { /* response is plain text */ }
+    }
+    const requestObject: Record<string, unknown> = request && typeof request === "object" ? { ...(request as Record<string, unknown>) } : { value: request };
+    if (typeof responseObject?.api === "string") requestObject.method = responseObject.api;
+    await createClient(url, key).from("api_records").insert({ request: requestObject, response, time: new Date().toISOString() });
   } catch (error) {
     console.error("Failed to record API call", error);
   }
@@ -324,7 +334,7 @@ async function parseReceiptWithGemini(
   if (!res || !res.ok) {
     const status = res?.status ?? 500;
     const errText = res ? await res.text().catch(() => "") : "";
-    void recordApiCall({ model: "gemini-3.5-flash-lite", prompt, has_image: Boolean(image), has_reference_images: templates.some((tpl) => Boolean(tpl.image_data_url)) }, { status, error: errText.slice(0, 1000) });
+    void recordApiCall({ model: "gemini-3.5-flash-lite", prompt, has_image: Boolean(image), has_reference_images: templates.some((tpl) => Boolean(tpl.image_data_url)), api_info_used: templates.map((tpl) => ({ title: tpl.title, description: tpl.description, has_image: Boolean(tpl.image_data_url) })) }, { status, error: errText.slice(0, 1000) });
     return {
       ok: false,
       is503: status === 503,
@@ -340,11 +350,11 @@ async function parseReceiptWithGemini(
 
   const rawText = data?.candidates?.[0]?.content?.parts?.[0]?.text;
   if (!rawText) {
-    void recordApiCall({ model: "gemini-3.5-flash-lite", prompt, has_image: Boolean(image), has_reference_images: templates.some((tpl) => Boolean(tpl.image_data_url)) }, { error: "Gemini returned empty text" });
+    void recordApiCall({ model: "gemini-3.5-flash-lite", prompt, has_image: Boolean(image), has_reference_images: templates.some((tpl) => Boolean(tpl.image_data_url)), api_info_used: templates.map((tpl) => ({ title: tpl.title, description: tpl.description, has_image: Boolean(tpl.image_data_url) })) }, { error: "Gemini returned empty text" });
     return { ok: false, reason: "Gemini returned empty text." };
   }
 
-  void recordApiCall({ model: "gemini-3.5-flash-lite", prompt, has_image: Boolean(image), has_reference_images: templates.some((tpl) => Boolean(tpl.image_data_url)) }, rawText);
+  void recordApiCall({ model: "gemini-3.5-flash-lite", prompt, has_image: Boolean(image), has_reference_images: templates.some((tpl) => Boolean(tpl.image_data_url)), api_info_used: templates.map((tpl) => ({ title: tpl.title, description: tpl.description, has_image: Boolean(tpl.image_data_url) })) }, rawText);
 
   try {
     const cleaned = rawText.replace(/^```(?:json)?\s*/i, "").replace(/\s*```$/i, "").trim();

@@ -13,9 +13,7 @@ const publicPaths = new Set([
 export function proxy(request: NextRequest) {
   if (!isAccessConfigured()) return NextResponse.next();
   const path = request.nextUrl.pathname;
-  if (publicPaths.has(path) || path.startsWith("/_next/") || path === "/favicon.ico" || path === "/site.webmanifest") {
-    return NextResponse.next();
-  }
+  if (publicPaths.has(path) || path.startsWith("/_next/") || path === "/favicon.ico" || path === "/site.webmanifest") return NextResponse.next();
   if (verifyAccessToken(request.cookies.get(ACCESS_COOKIE_NAME)?.value)) return NextResponse.next();
   if (path.startsWith("/api/")) return NextResponse.json({ error: "Authentication required." }, { status: 401 });
   const url = request.nextUrl.clone();
