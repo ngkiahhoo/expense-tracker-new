@@ -63,8 +63,10 @@ version of this migration, run this updated SQL again. In Vercel, set
 cron requests daily prices at 00:30 UTC (08:30 Malaysia time), converts quote
 currencies to the linked asset currency using Frankfurter reference rates, and
 updates only linked stock assets. Register each stock once from the Stocks
-page with its display name, Twelve Data symbol, and exchange. The quote
-currency is automatically set to USD for US stocks. New trades,
+page with its display name, Twelve Data symbol, and exchange. Manage existing
+instruments beside the manual price refresh button; instruments with trade
+history cannot be deleted or renamed, but their ticker and exchange can be
+edited. The quote currency is automatically set to USD for US stocks. New trades,
 Asset linking, and price sync all reuse that saved mapping; ticker codes are
 not hardcoded in the app.
 
