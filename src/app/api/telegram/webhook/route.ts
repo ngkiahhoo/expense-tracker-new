@@ -394,7 +394,7 @@ async function parseReceiptWithGemini(
       parsed.kind = "expense";
       parsed.amount = actionArgs.amount ?? parsed.amount;
       parsed.note = actionArgs.note ?? parsed.note;
-      parsed.categoryName = actionArgs.category ?? actionArgs.category_name ?? parsed.categoryName;
+      parsed.categoryName = actionArgs.category ?? actionArgs.category_name ?? actionArgs.categoryName ?? parsed.categoryName;
       parsed.assetName = actionArgs.asset_name ?? actionArgs.assetName ?? parsed.assetName;
       parsed.expenseDate = actionArgs.expense_date ?? actionArgs.date ?? parsed.expenseDate;
     }
