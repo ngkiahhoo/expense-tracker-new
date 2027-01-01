@@ -1,12 +1,27 @@
 import { createClient } from "@supabase/supabase-js";
 import { createExpense, removeExpense, updateExpense } from "@/services/expenseService";
 import { changePaymentInstallment, savePaymentPlan } from "@/services/paymentPlanService";
-import { createIncome, removeIncome } from "@/services/incomeService";
+import { createIncome, removeIncome, updateIncome } from "@/services/incomeService";
+import { claimTelegramUpdate, finishTelegramUpdate, getTelegramConversation, saveTelegramConversation, clearTelegramConversation } from "@/services/telegramAiStateService";
+import { normalizeTelegramAiAction } from "@/utils/telegramAiAction";
 
 export const dynamic = "force-dynamic";
 
 const TELEGRAM_API_BASE = "https://api.telegram.org";
 const GEMINI_API_BASE = "https://generativelanguage.googleapis.com/v1beta/models";
+
+const API_CATALOG = `Available APIs (choose exactly one):
+- create_expense: add an expense
+- create_income: add income to a named Asset
+- update_expense: edit an existing expense
+- update_income: edit an existing income
+- delete_expense: delete or undo an expense
+- delete_income: delete or undo income
+- analyze_receipt: read a receipt or screenshot
+- list_assets: list available Assets
+- list_categories: list available expense categories
+- clarify: ask the user for missing or ambiguous information
+Return clarify instead of guessing. Do not execute an action until all required fields are known.`;
 
 type CategoryRow = {
   id: number;
@@ -44,6 +59,7 @@ type TelegramPhotoSize = {
 };
 
 type TelegramUpdate = {
+  update_id?: number;
   message?: {
     chat?: { id?: number | string };
     text?: string;
@@ -175,6 +191,12 @@ type GeminiParsedResult =
       expenseDate: string;
     }
   | { ok: true; kind: "income"; amount: number; note: string; assetName: string; incomeDate: string; categoryName: string; expenseDate: string }
+  | { ok: true; kind: "list_assets"; amount: number; categoryName: string; note: string; assetName: string; expenseDate: string; incomeDate: string }
+  | { ok: true; kind: "list_categories"; amount: number; categoryName: string; note: string; assetName: string; expenseDate: string; incomeDate: string }
+  | { ok: true; kind: "update_expense"; id: number; fields: Record<string, unknown>; amount: number; categoryName: string; note: string; assetName: string; expenseDate: string; incomeDate: string }
+  | { ok: true; kind: "update_income"; id: number; fields: Record<string, unknown>; amount: number; categoryName: string; note: string; assetName: string; expenseDate: string; incomeDate: string }
+  | { ok: true; kind: "delete_expense"; id: number; amount: number; categoryName: string; note: string; assetName: string; expenseDate: string; incomeDate: string }
+  | { ok: true; kind: "delete_income"; id: number; amount: number; categoryName: string; note: string; assetName: string; expenseDate: string; incomeDate: string }
   | {
       ok: true;
       kind: "paylater";
@@ -225,6 +247,9 @@ async function parseReceiptWithGemini(
     .join("; ");
   const today = getTodayDateMY();
   const prompt = [
+    API_CATALOG,
+    "The user's API Info templates are personal instructions. Read and apply them on every request before deciding the API.",
+    'Return a router action when possible: {"status":"ready","api":"create_expense|create_income|update_expense|update_income|delete_expense|delete_income|analyze_receipt|list_assets|list_categories|clarify","arguments":{...}}. If information is missing, return {"status":"needs_clarification","api":"clarify","question":"...","missing_fields":[...]}. The API catalog action is authoritative; legacy kind output is accepted only for compatibility.',
     textInput ? `Analyze this user message according to the user's Reference instructions: "${textInput}".` : "Analyze this image. It is either (A) a single purchase receipt/payment screenshot, OR (B) a PayLater/Installment bill overview (e.g. Shopee SPayLater 'My Bills' or Grab 'Postpaid Bill').",
     `Available categories: [${categoryList}].`,
     assetList ? `Available assets/wallets: [${assetList}].` : "",
@@ -306,6 +331,9 @@ async function parseReceiptWithGemini(
     const cleaned = rawText.replace(/^```(?:json)?\s*/i, "").replace(/\s*```$/i, "").trim();
     const parsed = JSON.parse(cleaned) as {
       kind?: unknown;
+      api?: unknown;
+      status?: unknown;
+      arguments?: Record<string, unknown>;
       planName?: unknown;
       app?: unknown;
       plan?: unknown;
@@ -321,6 +349,36 @@ async function parseReceiptWithGemini(
       expenseDate?: unknown;
       incomeDate?: unknown;
     };
+    const actionArgs = parsed.arguments ?? {};
+    if (typeof parsed.api === "string" && parsed.api === "clarify" && typeof (actionArgs.question ?? (parsed as { question?: unknown }).question) === "string") {
+      return { ok: true, kind: "clarify", question: String(actionArgs.question ?? (parsed as { question: string }).question) };
+    }
+    if (parsed.api === "list_assets") return { ok: true, kind: "list_assets", amount: 0, categoryName: "", note: "", assetName: "", expenseDate: today, incomeDate: today };
+    if (parsed.api === "list_categories") return { ok: true, kind: "list_categories", amount: 0, categoryName: "", note: "", assetName: "", expenseDate: today, incomeDate: today };
+    if (parsed.api === "update_expense" || parsed.api === "update_income") {
+      const pendingId = Number(actionArgs.id);
+      const fields = actionArgs.fields && typeof actionArgs.fields === "object" ? actionArgs.fields as Record<string, unknown> : actionArgs;
+      if (Number.isFinite(pendingId) && pendingId > 0) return { ok: true, kind: parsed.api, id: pendingId, fields, amount: 0, categoryName: "", note: "", assetName: "", expenseDate: today, incomeDate: today };
+    }
+    if (parsed.api === "delete_expense" || parsed.api === "delete_income") {
+      const deleteId = Number(actionArgs.id);
+      if (Number.isFinite(deleteId) && deleteId > 0) return { ok: true, kind: parsed.api, id: deleteId, amount: 0, categoryName: "", note: "", assetName: "", expenseDate: today, incomeDate: today };
+    }
+    if (typeof parsed.api === "string" && parsed.api === "create_income") {
+      parsed.kind = "income";
+      parsed.amount = actionArgs.amount ?? parsed.amount;
+      parsed.note = actionArgs.note ?? parsed.note;
+      parsed.assetName = actionArgs.asset_name ?? actionArgs.assetName ?? parsed.assetName;
+      parsed.incomeDate = actionArgs.income_date ?? actionArgs.date ?? parsed.incomeDate;
+    }
+    if (typeof parsed.api === "string" && parsed.api === "create_expense") {
+      parsed.kind = "expense";
+      parsed.amount = actionArgs.amount ?? parsed.amount;
+      parsed.note = actionArgs.note ?? parsed.note;
+      parsed.categoryName = actionArgs.category ?? actionArgs.category_name ?? parsed.categoryName;
+      parsed.assetName = actionArgs.asset_name ?? actionArgs.assetName ?? parsed.assetName;
+      parsed.expenseDate = actionArgs.expense_date ?? actionArgs.date ?? parsed.expenseDate;
+    }
     if (parsed.kind === "clarify" && typeof (parsed as { question?: unknown }).question === "string") {
       const question = ((parsed as { question: string }).question || "").trim();
       if (question) return { ok: true, kind: "clarify", question };
@@ -752,6 +810,17 @@ export async function POST(request: Request) {
 
   const update = (await request.json().catch(() => null)) as TelegramUpdate | null;
 
+  const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
+  const supabaseKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
+  const updateId = update?.update_id;
+  const updateChatId = update?.callback_query?.message?.chat?.id ?? update?.message?.chat?.id;
+  if (updateId !== undefined && updateChatId !== undefined && supabaseUrl && supabaseKey) {
+    const updateDb = createClient(supabaseUrl, supabaseKey);
+    const claimed = await claimTelegramUpdate(updateDb, updateId, String(updateChatId));
+    if (!claimed) return Response.json({ ok: true, duplicate: true });
+    await finishTelegramUpdate(updateDb, updateId, "completed");
+  }
+
   if (update?.callback_query) {
     const cb = update.callback_query;
     const cbChatId = cb.message?.chat?.id ? String(cb.message.chat.id) : "";
@@ -771,6 +840,10 @@ export async function POST(request: Request) {
     }
     if (data.startsWith("editIncome:") && cb.message?.message_id && cbChatId) {
       const incomeId = Number(data.slice("editIncome:".length));
+      const editDb = process.env.NEXT_PUBLIC_SUPABASE_URL && process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY
+        ? createClient(process.env.NEXT_PUBLIC_SUPABASE_URL, process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY)
+        : null;
+      if (editDb) await saveTelegramConversation(editDb, cbChatId, "waiting_for_edit", { api: "update_income", id: incomeId });
       await answerCallback(token, cb.id, "请回复 amount: 98 或 note: bonus");
       await fetch(`${TELEGRAM_API_BASE}/bot${token}/sendMessage`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ chat_id: cbChatId, text: `修改收入 #${incomeId}：\namount: 98\nnote: bonus`, reply_markup: { force_reply: true } }) }).catch(() => null);
       return Response.json({ ok: true });
@@ -794,6 +867,10 @@ export async function POST(request: Request) {
     } else if (data.startsWith("edit:") && cb.message?.message_id && cbChatId) {
       const expenseId = Number(data.slice(5));
       if (Number.isFinite(expenseId) && expenseId > 0) {
+        const editDb = process.env.NEXT_PUBLIC_SUPABASE_URL && process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY
+          ? createClient(process.env.NEXT_PUBLIC_SUPABASE_URL, process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY)
+          : null;
+        if (editDb) await saveTelegramConversation(editDb, cbChatId, "waiting_for_edit", { api: "update_expense", id: expenseId });
         const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
         const supabaseKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
         let currentInfo = "";
@@ -954,14 +1031,13 @@ export async function POST(request: Request) {
     return Response.json({ ok: true });
   }
 
-  const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
-  const supabaseKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
   if (!supabaseUrl || !supabaseKey) {
     await replyTelegram(token, chatId, "❌ Supabase is not configured.");
     return Response.json({ ok: true });
   }
 
   const supabase = createClient(supabaseUrl, supabaseKey);
+  const conversationState = await getTelegramConversation(supabase, chatId);
   const [{ data: categoriesData }, { data: assetsData }, { data: plansData }] = await Promise.all([
     supabase.from("categories").select("id, name").order("id", { ascending: true }),
     supabase.from("assets").select("id, name, is_main").order("id", { ascending: true }),
@@ -1164,23 +1240,72 @@ export async function POST(request: Request) {
 
     const parsedText = parseTextExpense(message.text);
     const textGeminiKey = process.env.GEMINI_API_KEY;
-    if (textGeminiKey && parsedText) {
+    if (textGeminiKey) {
       try {
         const templates = await loadReceiptTemplates(supabaseUrl, supabaseKey);
-        const aiTextResult = await parseReceiptWithGemini(textGeminiKey, null, categories, assets, message.text, paymentPlans, undefined, templates, message.text);
+        const conversationContext = conversationState?.pending_action
+          ? `Previous pending conversation state: ${JSON.stringify(conversationState.pending_action)}. User's new reply: ${message.text}`
+          : message.text;
+        const aiTextResult = await parseReceiptWithGemini(textGeminiKey, null, categories, assets, conversationContext, paymentPlans, undefined, templates, conversationContext);
+        if (aiTextResult.ok && aiTextResult.kind === "list_assets") {
+          const lines = assets.map((asset) => `${asset.name}${asset.is_main ? " (Main)" : ""}`);
+          await replyTelegram(token, chatId, lines.length ? `Available assets:\n${lines.join("\n")}` : "No assets found.");
+          return Response.json({ ok: true });
+        }
+        if (aiTextResult.ok && aiTextResult.kind === "list_categories") {
+          const lines = categories.map((category) => category.name);
+          await replyTelegram(token, chatId, lines.length ? `Available categories:\n${lines.join("\n")}` : "No categories found.");
+          return Response.json({ ok: true });
+        }
+        if (aiTextResult.ok && (aiTextResult.kind === "update_income" || aiTextResult.kind === "update_expense")) {
+          const pending = conversationState?.pending_action;
+          const id = aiTextResult.id || Number(pending?.id);
+          const fields = aiTextResult.fields;
+          const patch: Record<string, unknown> = {};
+          if (fields.amount !== undefined) patch.amount = Math.abs(Number(fields.amount));
+          if (typeof fields.note === "string") patch.note = fields.note;
+          if (typeof fields.income_date === "string") patch.income_date = fields.income_date;
+          if (typeof fields.expense_date === "string") patch.expense_date = fields.expense_date;
+          if (Object.keys(patch).length === 0) {
+            await replyTelegram(token, chatId, "❓ Which field should I update?");
+            return Response.json({ ok: true });
+          }
+          const error = aiTextResult.kind === "update_income" ? await updateIncome(id, patch) : await updateExpense(id, patch);
+          if (error) await replyTelegram(token, chatId, `❌ Update failed (#${id})`);
+          else { await clearTelegramConversation(supabase, chatId); await replyTelegram(token, chatId, `✅ Updated ${aiTextResult.kind === "update_income" ? "income" : "expense"} #${id}`); }
+          return Response.json({ ok: true });
+        }
+        if (aiTextResult.ok && (aiTextResult.kind === "delete_income" || aiTextResult.kind === "delete_expense")) {
+          const pending = conversationState?.pending_action;
+          const id = aiTextResult.id || Number(pending?.id);
+          const error = aiTextResult.kind === "delete_income" ? await removeIncome(id) : await removeExpense(id);
+          if (error) await replyTelegram(token, chatId, `❌ Delete failed (#${id})`);
+          else { await clearTelegramConversation(supabase, chatId); await replyTelegram(token, chatId, `✅ Deleted ${aiTextResult.kind === "delete_income" ? "income" : "expense"} #${id}`); }
+          return Response.json({ ok: true });
+        }
         if (aiTextResult.ok && aiTextResult.kind === "income") {
           await saveIncomeAndNotify({ token, chatId, amount: aiTextResult.amount, asset: matchAsset(assets, aiTextResult.assetName), note: aiTextResult.note, incomeDate: aiTextResult.incomeDate });
+          await clearTelegramConversation(supabase, chatId);
           return Response.json({ ok: true });
         }
         if (aiTextResult.ok && aiTextResult.kind === "expense") {
           const aiCategory = matchCategory(categories, aiTextResult.categoryName);
           if (aiCategory) {
             await saveAndNotify({ token, chatId, amount: aiTextResult.amount, category: aiCategory, asset: matchAsset(assets, aiTextResult.assetName), note: aiTextResult.note, expenseDate: aiTextResult.expenseDate, supabaseUrl, supabaseKey });
+            await clearTelegramConversation(supabase, chatId);
             return Response.json({ ok: true });
           }
         }
+        if (aiTextResult.ok && aiTextResult.kind === "clarify") {
+          await saveTelegramConversation(supabase, chatId, "waiting_for_clarification", { question: aiTextResult.question, original_message: message.text });
+          await replyTelegram(token, chatId, aiTextResult.question);
+          return Response.json({ ok: true });
+        }
+        await replyTelegram(token, chatId, "❌ AI could not determine the requested API or required fields.");
+        return Response.json({ ok: true });
       } catch {
-        // Fall through to the deterministic text parser below.
+        await replyTelegram(token, chatId, "❌ AI request failed. Please try again.");
+        return Response.json({ ok: true });
       }
     }
     if (!parsedText) {
