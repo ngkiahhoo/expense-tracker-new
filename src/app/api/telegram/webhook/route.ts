@@ -1153,6 +1153,12 @@ export async function POST(request: Request) {
     assetName = geminiResult.assetName;
     expenseDate = geminiResult.expenseDate;
   } else if (message?.text) {
+    const resetConversation = /^(cancel|取消|放弃|放弃修改|新话题|重新开始|重新来|new topic|start over|new)$/i.test(message.text.trim());
+    if (resetConversation) {
+      await clearTelegramConversation(supabase, chatId);
+      await replyTelegram(token, chatId, "✅ 已取消当前操作，可以开始新的请求。");
+      return Response.json({ ok: true });
+    }
     const replyText =
       message.reply_to_message?.text ??
       (message.reply_to_message as { caption?: string } | undefined)?.caption ??
