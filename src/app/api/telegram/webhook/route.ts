@@ -581,7 +581,7 @@ async function saveAndNotify(params: {
 }
 
 async function saveIncomeAndNotify(params: { token:string; chatId:string; amount:number; asset:AssetRow|null; note:string; incomeDate:string }) {
-  const error = await createIncome({ amount: params.amount, currency: "MYR", note: params.note || "Telegram income", income_date: params.incomeDate, asset_id: params.asset?.id ?? null } as never);
+  const error = await createIncome({ amount: params.amount, currency: "MYR", note: params.note || "Telegram income", income_date: params.incomeDate, asset_id: params.asset?.id ?? null });
   if (error) { await replyTelegram(params.token, params.chatId, "❌ Failed to save income."); return; }
   const db = process.env.NEXT_PUBLIC_SUPABASE_URL && process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY ? createClient(process.env.NEXT_PUBLIC_SUPABASE_URL, process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY) : null;
   const latest = db ? (await db.from("incomes").select("id").order("id", { ascending: false }).limit(1).maybeSingle()).data as { id?: number } | null : null;

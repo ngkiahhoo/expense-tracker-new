@@ -12,6 +12,7 @@ import type { Currency } from "../types/currency";
 import { currencyLabel, normalizeCurrency } from "../utils/currency";
 
 import type { Income } from "../types/income";
+import type { Asset } from "../types/asset";
 
 type ActionResult = {
   success: boolean;
@@ -30,6 +31,9 @@ interface IncomePanelProps {
   setIncomeAmount: (value: string) => void;
   incomeNote: string;
   setIncomeNote: (value: string) => void;
+  incomeAssetId: string;
+  setIncomeAssetId: (value: string) => void;
+  assets: Asset[];
   incomeEditingId: number | null;
   incomeDate: string;
   setIncomeDate: (value: string) => void;
@@ -55,6 +59,7 @@ export default function IncomePanel({
   setIncomeAmount,
   incomeNote,
   setIncomeNote,
+  incomeAssetId, setIncomeAssetId, assets,
   incomeEditingId,
   incomeDate, setIncomeDate, loading, reading, error, retry, cancelEdit,
   currency,
@@ -150,6 +155,7 @@ export default function IncomePanel({
             />
           </div>
           <label className="block text-sm">Income date<Input type="date" value={incomeDate} onChange={e => setIncomeDate(e.target.value)} disabled={loading} /></label>
+          <label className="block text-sm">Deposit into<select className="mt-1 w-full rounded-xl border border-white/10 bg-black/30 p-3" value={incomeAssetId} onChange={e => setIncomeAssetId(e.target.value)} disabled={loading}><option value="">Main asset</option>{assets.filter(a => (a.currency || "MYR") === currency).map(a => <option key={a.id} value={a.id}>{a.name}{a.is_main ? " (Main)" : ""}</option>)}</select></label>
 
           <SheetFooter>
           <Button

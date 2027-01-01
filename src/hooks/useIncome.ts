@@ -44,6 +44,7 @@ export default function useIncome(
   const [incomeEditingCurrency, setIncomeEditingCurrency] =
     useSessionState<Currency | null>("income-draft:currency", null);
   const [incomeDate, setIncomeDate] = useSessionState("income-draft:date", dateKey());
+  const [incomeAssetId, setIncomeAssetId] = useSessionState("income-draft:asset", "");
   const [readError, setReadError] = useState("");
   const [loadedMonth, setLoadedMonth] = useState("");
   const readRequest = useRef(0), saving = useRef(false);
@@ -103,6 +104,7 @@ export default function useIncome(
         currency:
           incomeEditingCurrency ||
           activeCurrency,
+        asset_id: incomeAssetId ? Number(incomeAssetId) : null,
       };
 
       if (
@@ -146,6 +148,7 @@ export default function useIncome(
       setIncomeNote("");
 
       setIncomeEditingCurrency(null);
+      setIncomeAssetId("");
       setIncomeDate(dateKey());
 
       await fetchIncome();
@@ -225,6 +228,7 @@ export default function useIncome(
     setIncomeEditingCurrency(
       normalizeCurrency(income.currency)
     );
+    setIncomeAssetId(income.asset_id ? String(income.asset_id) : "");
   }
 
   return {
@@ -236,6 +240,8 @@ export default function useIncome(
 
     incomeNote,
     setIncomeNote,
+    incomeAssetId,
+    setIncomeAssetId,
 
     incomeEditingId,
     incomeDate,

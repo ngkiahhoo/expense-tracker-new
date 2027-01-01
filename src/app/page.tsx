@@ -194,6 +194,7 @@ export default function Home() {
 
     incomeNote,
     setIncomeNote,
+    incomeAssetId, setIncomeAssetId,
 
     incomeEditingId,
     incomeDate, setIncomeDate, incomeLoading, incomeError, incomeEditingCurrency,
@@ -937,6 +938,9 @@ export default function Home() {
                     setIncomeAmount={setIncomeAmount}
                     incomeNote={incomeNote}
                     setIncomeNote={setIncomeNote}
+                    incomeAssetId={incomeAssetId}
+                    setIncomeAssetId={setIncomeAssetId}
+                    assets={activeCurrencyAssets}
                     incomeEditingId={incomeEditingId}
                     incomeDate={incomeDate}
                     setIncomeDate={setIncomeDate}
