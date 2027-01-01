@@ -52,3 +52,20 @@ Vercel cron calls.
 Run [`supabase/reminder_logs.sql`](./supabase/reminder_logs.sql) to enable the
 Settings -> Logs panel. The reminder still sends if log writing fails, but the
 panel needs this table to show each run.
+
+## Automatic stock asset valuation
+
+Run [`supabase/stock_asset_sync.sql`](./supabase/stock_asset_sync.sql) in
+Supabase before linking an asset to a stock holding. In Vercel, set
+`TWELVE_DATA_API_KEY` to a Twelve Data key and set `CRON_SECRET`. The weekday
+cron requests daily prices at 00:30 UTC (08:30 Malaysia time), converts quote
+currencies to the linked asset currency using Frankfurter reference rates, and
+updates only linked stock assets. Set the exact Twelve Data symbol, US
+exchange, and quote currency on the asset; common stocks and the SK hynix
+American Depositary Receipt (`SKHY`, NASDAQ, USD) are prefilled.
+
+Twelve Data Basic currently includes 8 API credits per minute and 800 per day;
+each daily time-series symbol uses one credit. Its free plan is for personal
+or internal use, not for redisplaying data to other users or the public. A
+failed quote leaves the previous asset value unchanged. The asset card shows
+the quote date and last sync time.

@@ -45,6 +45,11 @@ export default function AssetDetailsModal({
   const editor = useRef<HTMLDivElement>(null);
   useUnsavedChanges(!!(assets.assetName || assets.assetValue || assets.assetNote), assets.loading);
   const visible = assets.assets.filter(a => (filters.currency === "all" || normalizeCurrency(a.currency) === filters.currency) && `${a.name} ${a.note}`.toLowerCase().includes(filters.query.trim().toLowerCase())).sort((a, b) => (filters.sort === "amount" ? Number(a.current_value) - Number(b.current_value) : a.name.localeCompare(b.name)) * (filters.direction === "asc" ? 1 : -1));
+  const availableStockPositions = assets.stockPositions.filter((position) =>
+    !assets.assets.some((asset) =>
+      asset.stock_position_id === position.positionId && asset.id !== assets.assetEditingId
+    )
+  );
   return (
     <OverlayPortal>
     <div className={overlayStyles.backdrop} role="dialog" aria-modal="true" aria-label="Asset Details">
@@ -123,6 +128,34 @@ export default function AssetDetailsModal({
               Create / Edit Asset
             </h3>
 
+            <label className="mt-3 block text-sm">
+              Asset source
+              <Select
+                className="mt-1"
+                value={assets.stockPositionId}
+                onChange={(event) => assets.selectStockPosition(event.target.value)}
+              >
+                <option value="">Manual asset</option>
+                {availableStockPositions.map((position) => (
+                  <option key={position.positionId} value={position.positionId}>
+                    {position.symbol} · {position.shares} shares
+                  </option>
+                ))}
+                {assets.stockPositionId && !assets.stockPositions.some((position) => position.positionId === assets.stockPositionId) && (
+                  <option value={assets.stockPositionId}>Linked holding is no longer open</option>
+                )}
+              </Select>
+            </label>
+
+            {assets.stockPositionsError && (
+              <p className="mt-2 text-sm text-red-400" role="alert">
+                Could not load stock holdings: {assets.stockPositionsError}
+                <button type="button" className="ml-2 underline" onClick={() => void assets.fetchStockPositions()}>
+                  Retry
+                </button>
+              </p>
+            )}
+
             <div className="mt-3 grid gap-3 sm:grid-cols-3">
               <Input
                 value={assets.assetName}
@@ -130,12 +163,17 @@ export default function AssetDetailsModal({
                 placeholder="Asset name"
               />
 
-              <Input
-                type="number"
-                value={assets.assetValue}
-                onChange={(event) => assets.setAssetValue(event.target.value)}
-                placeholder="Current value"
-              />
+              <label className="text-sm">
+                {assets.stockPositionId ? "Current value (auto-updated)" : "Current value"}
+                <Input
+                  className="mt-1"
+                  type="number"
+                  value={assets.assetValue}
+                  onChange={(event) => assets.setAssetValue(event.target.value)}
+                  placeholder="Current value"
+                  disabled={Boolean(assets.stockPositionId)}
+                />
+              </label>
 
               <Select
                 value={assets.assetCurrency}
@@ -148,6 +186,44 @@ export default function AssetDetailsModal({
                 ))}
               </Select>
             </div>
+
+            {assets.stockPositionId && (
+              <>
+                <div className="mt-3 grid gap-3 sm:grid-cols-2">
+                  <label className="text-sm">
+                    Twelve Data symbol
+                    <Input
+                      className="mt-1"
+                      value={assets.stockApiSymbol}
+                      onChange={(event) => assets.setStockApiSymbol(event.target.value)}
+                      placeholder="NVDA or SKHY"
+                    />
+                  </label>
+                  <label className="text-sm">
+                    US exchange
+                    <Input
+                      className="mt-1"
+                      value={assets.stockExchange}
+                      onChange={(event) => assets.setStockExchange(event.target.value.toUpperCase())}
+                      placeholder="NASDAQ or NYSE"
+                    />
+                  </label>
+                  <label className="text-sm">
+                    Quote currency
+                    <Input
+                      className="mt-1"
+                      value={assets.stockQuoteCurrency}
+                      onChange={(event) => assets.setStockQuoteCurrency(event.target.value.toUpperCase())}
+                      placeholder="USD or KRW"
+                      maxLength={3}
+                    />
+                  </label>
+                </div>
+                <p className="mt-2 text-xs text-zinc-400">
+                  Market value is fetched once per weekday after market close and converted to the asset currency. The first automatic update runs at the next scheduled sync.
+                </p>
+              </>
+            )}
 
             <div className="mt-3">
               <Textarea

@@ -40,6 +40,18 @@ export default function AssetRecordCard({
                 {asset.note}
               </div>
             )}
+            {asset.stock_position_id && (
+              <div className="mt-1 break-words text-xs text-cyan-300">
+                Auto-priced · {asset.stock_api_symbol || "stock"}
+                {asset.stock_exchange ? ` @ ${asset.stock_exchange}` : ""} ·{" "}
+                {asset.stock_last_price == null
+                  ? "Waiting for first quote"
+                  : `${asset.stock_quote_currency || ""} ${Number(asset.stock_last_price).toFixed(2)} as of ${asset.stock_price_date || "unknown date"}`}
+                {asset.stock_price_updated_at
+                  ? ` · synced ${new Date(asset.stock_price_updated_at).toLocaleString()}`
+                  : ""}
+              </div>
+            )}
           </div>
 
           <div
