@@ -23,6 +23,17 @@ const API_CATALOG = `Available APIs (choose exactly one):
 - clarify: ask the user for missing or ambiguous information
 Return clarify instead of guessing. Do not execute an action until all required fields are known.`;
 
+async function recordApiCall(request: unknown, response: unknown) {
+  const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
+  const key = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
+  if (!url || !key) return;
+  try {
+    await createClient(url, key).from("api_records").insert({ request, response, time: new Date().toISOString() });
+  } catch (error) {
+    console.error("Failed to record API call", error);
+  }
+}
+
 type CategoryRow = {
   id: number;
   name: string;
@@ -127,6 +138,7 @@ async function replyTelegram(
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(body),
   }).catch(() => null);
+  void recordApiCall({ type: "telegram_reply", chat_id: chatId }, { text, has_actions: Boolean(expenseId) });
 }
 
 async function answerCallback(token: string, callbackId: string, text: string) {
@@ -310,6 +322,7 @@ async function parseReceiptWithGemini(
   if (!res || !res.ok) {
     const status = res?.status ?? 500;
     const errText = res ? await res.text().catch(() => "") : "";
+    void recordApiCall({ model: "gemini-3.5-flash-lite", prompt, has_image: Boolean(image), has_reference_images: templates.some((tpl) => Boolean(tpl.image_data_url)) }, { status, error: errText.slice(0, 1000) });
     return {
       ok: false,
       is503: status === 503,
@@ -325,8 +338,11 @@ async function parseReceiptWithGemini(
 
   const rawText = data?.candidates?.[0]?.content?.parts?.[0]?.text;
   if (!rawText) {
+    void recordApiCall({ model: "gemini-3.5-flash-lite", prompt, has_image: Boolean(image), has_reference_images: templates.some((tpl) => Boolean(tpl.image_data_url)) }, { error: "Gemini returned empty text" });
     return { ok: false, reason: "Gemini returned empty text." };
   }
+
+  void recordApiCall({ model: "gemini-3.5-flash-lite", prompt, has_image: Boolean(image), has_reference_images: templates.some((tpl) => Boolean(tpl.image_data_url)) }, rawText);
 
   try {
     const cleaned = rawText.replace(/^```(?:json)?\s*/i, "").replace(/\s*```$/i, "").trim();

@@ -339,6 +339,13 @@ export default function BottomActionBar({
                 {!isGym && (
                   <>
                     <BottomBarButton
+                      active={false}
+                      href="/api-records"
+                      onClick={() => { setActiveMenu(null); onNavigate(); }}
+                      icon={ScrollText}
+                      label="API Record"
+                    />
+                    <BottomBarButton
                       active={activeTool === "reminders"}
                       onClick={() => {
                         onToggle("reminders");
