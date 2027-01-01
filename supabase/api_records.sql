@@ -1,8 +1,12 @@
 create table if not exists public.api_records (
+  id bigint generated always as identity primary key,
   request jsonb not null,
   response jsonb,
   "time" timestamptz not null default now()
 );
+
+alter table public.api_records
+add column if not exists id bigint generated always as identity;
 
 alter table public.api_records enable row level security;
 
