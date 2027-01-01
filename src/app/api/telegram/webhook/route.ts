@@ -203,13 +203,14 @@ async function loadReceiptTemplates(
 
 async function parseReceiptWithGemini(
   apiKey: string,
-  image: { base64: string; mimeType: string },
+  image: { base64: string; mimeType: string } | null,
   categories: CategoryRow[],
   assets: AssetRow[],
   caption?: string,
   paymentPlans: PaymentPlanRow[] = [],
   extraImage?: { base64: string; mimeType: string },
   templates: ReceiptTemplateRow[] = [],
+  textInput?: string,
 ): Promise<GeminiParsedResult> {
   const categoryList = categories.map((c) => c.name).join(", ");
   const assetList = assets.map((a) => a.name).join(", ");
@@ -224,7 +225,7 @@ async function parseReceiptWithGemini(
     .join("; ");
   const today = getTodayDateMY();
   const prompt = [
-    "Analyze this image. It is either (A) a single purchase receipt/payment screenshot, OR (B) a PayLater/Installment bill overview (e.g. Shopee SPayLater 'My Bills' or Grab 'Postpaid Bill').",
+    textInput ? `Analyze this user message according to the user's Reference instructions: "${textInput}".` : "Analyze this image. It is either (A) a single purchase receipt/payment screenshot, OR (B) a PayLater/Installment bill overview (e.g. Shopee SPayLater 'My Bills' or Grab 'Postpaid Bill').",
     `Available categories: [${categoryList}].`,
     assetList ? `Available assets/wallets: [${assetList}].` : "",
     planSummary ? `Existing PayLater/Installment plans: [${planSummary}].` : "",
@@ -253,8 +254,8 @@ async function parseReceiptWithGemini(
     parts.push({ text: `Reference example (${tpl.title}): ${tpl.description}` });
     parts.push({ inline_data: { mime_type: match[1], data: match[2] } });
   }
-  parts.push({ text: "Now analyze the user's new image:" });
-  parts.push({ inline_data: { mime_type: image.mimeType, data: image.base64 } });
+  parts.push({ text: textInput ? "Now analyze the user's text message:" : "Now analyze the user's new image:" });
+  if (image) parts.push({ inline_data: { mime_type: image.mimeType, data: image.base64 } });
   if (extraImage) {
     parts.push({ inline_data: { mime_type: extraImage.mimeType, data: extraImage.base64 } });
   }
@@ -1162,6 +1163,22 @@ export async function POST(request: Request) {
     }
 
     const parsedText = parseTextExpense(message.text);
+    const textGeminiKey = process.env.GEMINI_API_KEY;
+    if (textGeminiKey && parsedText) {
+      const templates = await loadReceiptTemplates(supabaseUrl, supabaseKey);
+      const aiTextResult = await parseReceiptWithGemini(textGeminiKey, null, categories, assets, message.text, paymentPlans, undefined, templates, message.text);
+      if (aiTextResult.ok && aiTextResult.kind === "income") {
+        await saveIncomeAndNotify({ token, chatId, amount: aiTextResult.amount, asset: matchAsset(assets, aiTextResult.assetName), note: aiTextResult.note, incomeDate: aiTextResult.incomeDate });
+        return Response.json({ ok: true });
+      }
+      if (aiTextResult.ok && aiTextResult.kind === "expense") {
+        const aiCategory = matchCategory(categories, aiTextResult.categoryName);
+        if (aiCategory) {
+          await saveAndNotify({ token, chatId, amount: aiTextResult.amount, category: aiCategory, asset: matchAsset(assets, aiTextResult.assetName), note: aiTextResult.note, expenseDate: aiTextResult.expenseDate, supabaseUrl, supabaseKey });
+          return Response.json({ ok: true });
+        }
+      }
+    }
     if (!parsedText) {
       await replyTelegram(
         token,
@@ -1172,12 +1189,22 @@ export async function POST(request: Request) {
     }
     const textIncomeHint = message.text.toLowerCase();
     if (/salary|income|bonus|commission|allowance|gaji|薪水|收入|奖金|花红|津贴/.test(textIncomeHint)) {
+      const textAsset = assets.find((asset) => {
+        const name = asset.name.trim().toLowerCase();
+        return name.length > 0 && textIncomeHint.includes(name);
+      }) ?? null;
+      const note = message.text
+        .replace(/^\s*\d+(?:\.\d{1,2})?\s*/i, "")
+        .replace(/\b(income|salary|bonus|commission|allowance|gaji)\b/gi, "")
+        .replace(textAsset?.name ?? "", "")
+        .replace(/\s+/g, " ")
+        .trim();
       await saveIncomeAndNotify({
         token,
         chatId,
         amount: parsedText.amount,
-        asset: matchAsset(assets, ""),
-        note: message.text.replace(/^\s*\d+(?:\.\d{1,2})?\s*/i, "").trim(),
+        asset: textAsset ?? matchAsset(assets, ""),
+        note: note || "Income",
         incomeDate: getTodayDateMY(),
       });
       return Response.json({ ok: true });
