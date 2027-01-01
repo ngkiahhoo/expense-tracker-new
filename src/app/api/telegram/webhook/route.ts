@@ -225,7 +225,7 @@ async function parseReceiptWithGemini(
     'If the image matches a Reference example or clearly looks like a PayLater/Installment bill (e.g. Shopee SPayLater or Grab Postpaid), directly return {"kind":"paylater","planName":string,"updates":[{"dueDate":"YYYY-MM-DD","amount":number}]} without asking. You MUST include planName and non-empty updates; never return {"kind":"paylater"} alone.',
     'Only return {"kind":"clarify","question":"..."} if the image is completely unreadable or you genuinely cannot tell the amount/type at all.',
     'If (A) single purchase receipt: return ONLY JSON {"kind":"expense","amount":number,"categoryName":string,"note":string,"assetName":string,"expenseDate":"YYYY-MM-DD"}.',
-    'If the screenshot is money credited into a bank account or e-wallet (salary, transfer received, deposit, top-up received), return ONLY JSON {"kind":"income","amount":number,"note":string,"assetName":string,"incomeDate":"YYYY-MM-DD"}; use the matching bank/e-wallet asset. This is income, not an expense. Consult Reference examples and their descriptions first.',
+    'Determine the transaction direction from the screenshot, caption, and reference templates. Money credited into a bank account or e-wallet is income, including salary, bonus, commission, allowance, transfer received, refund received, deposit, or top-up received. Money paid to a merchant, bill, food seller, or shopping service is expense. For income return ONLY JSON {"kind":"income","amount":number,"note":string,"assetName":string,"incomeDate":"YYYY-MM-DD"}; use the receiving bank/e-wallet asset. Do not classify an incoming salary or bonus as Food or any expense category. Consult Reference examples and their descriptions first.',
     'Food rule: normal receipt food goes to Food (Need), but if the food total is greater than 40, classify it as Delicious (Want) when that category exists.',
     "- amount: positive total number (e.g. -RM38.30 -> 38.30). If not found, 0.",
     "- note: short merchant or item name (e.g. '99 Speedmart'), or empty string if unclear.",
@@ -351,7 +351,7 @@ async function parseReceiptWithGemini(
     // A clear income caption/note must never fall through to the expense flow,
     // even if Gemini returned an incorrect kind.
     const incomeHint = `${caption ?? ""} ${note}`.toLowerCase();
-    if (parsed.kind === "income" || /salary|income|received|credited|deposit|gaji|薪水|收入|到账|入账/.test(incomeHint)) {
+    if (parsed.kind === "income" || /salary|income|bonus|commission|allowance|received|credited|deposit|refund received|top.?up received|gaji|bonus|薪水|收入|奖金|花红|津贴|到账|入账/.test(incomeHint)) {
       const rawIncomeDate = typeof parsed.incomeDate === "string" ? parsed.incomeDate.trim() : "";
       return { ok: true, kind: "income", amount, note, assetName, categoryName: "", expenseDate: today, incomeDate: /^\d{4}-\d{2}-\d{2}$/.test(rawIncomeDate) ? rawIncomeDate : today };
     }
