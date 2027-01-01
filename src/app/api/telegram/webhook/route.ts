@@ -1165,18 +1165,22 @@ export async function POST(request: Request) {
     const parsedText = parseTextExpense(message.text);
     const textGeminiKey = process.env.GEMINI_API_KEY;
     if (textGeminiKey && parsedText) {
-      const templates = await loadReceiptTemplates(supabaseUrl, supabaseKey);
-      const aiTextResult = await parseReceiptWithGemini(textGeminiKey, null, categories, assets, message.text, paymentPlans, undefined, templates, message.text);
-      if (aiTextResult.ok && aiTextResult.kind === "income") {
-        await saveIncomeAndNotify({ token, chatId, amount: aiTextResult.amount, asset: matchAsset(assets, aiTextResult.assetName), note: aiTextResult.note, incomeDate: aiTextResult.incomeDate });
-        return Response.json({ ok: true });
-      }
-      if (aiTextResult.ok && aiTextResult.kind === "expense") {
-        const aiCategory = matchCategory(categories, aiTextResult.categoryName);
-        if (aiCategory) {
-          await saveAndNotify({ token, chatId, amount: aiTextResult.amount, category: aiCategory, asset: matchAsset(assets, aiTextResult.assetName), note: aiTextResult.note, expenseDate: aiTextResult.expenseDate, supabaseUrl, supabaseKey });
+      try {
+        const templates = await loadReceiptTemplates(supabaseUrl, supabaseKey);
+        const aiTextResult = await parseReceiptWithGemini(textGeminiKey, null, categories, assets, message.text, paymentPlans, undefined, templates, message.text);
+        if (aiTextResult.ok && aiTextResult.kind === "income") {
+          await saveIncomeAndNotify({ token, chatId, amount: aiTextResult.amount, asset: matchAsset(assets, aiTextResult.assetName), note: aiTextResult.note, incomeDate: aiTextResult.incomeDate });
           return Response.json({ ok: true });
         }
+        if (aiTextResult.ok && aiTextResult.kind === "expense") {
+          const aiCategory = matchCategory(categories, aiTextResult.categoryName);
+          if (aiCategory) {
+            await saveAndNotify({ token, chatId, amount: aiTextResult.amount, category: aiCategory, asset: matchAsset(assets, aiTextResult.assetName), note: aiTextResult.note, expenseDate: aiTextResult.expenseDate, supabaseUrl, supabaseKey });
+            return Response.json({ ok: true });
+          }
+        }
+      } catch {
+        // Fall through to the deterministic text parser below.
       }
     }
     if (!parsedText) {
