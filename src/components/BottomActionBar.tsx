@@ -79,8 +79,6 @@ const actionTools = [
   { tool: "recurring", icon: CalendarSync, label: "Repeat" },
   { tool: "categories", icon: FolderTree, label: "Category" },
   { tool: "records", icon: ClipboardList, label: "Records" },
-  { tool: "payLater", icon: CalendarClock, label: "Pay Later" },
-  { tool: "instalment", icon: CalendarRange, label: "Instalment" },
 ] as const;
 
 const actionRows = Array.from(

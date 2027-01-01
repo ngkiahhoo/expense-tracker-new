@@ -98,8 +98,8 @@ export default function ExpenseReminderPanel({
           <div className="min-w-0">
             <p className="font-semibold">
               {todaysExpenseCount > 0
-                ? `${todaysExpenseCount} expense recorded today`
-                : "No expense recorded today"}
+              ? `${todaysExpenseCount} record${todaysExpenseCount === 1 ? "" : "s"} recorded today`
+              : "No record recorded today"}
             </p>
             <p className="text-sm text-zinc-400">
               {safeSettings.enabled
@@ -112,9 +112,9 @@ export default function ExpenseReminderPanel({
 
       <label className="flex items-center justify-between gap-3 rounded-2xl border border-white/10 bg-black/30 p-4">
         <span>
-          <span className="block font-semibold">Forgotten entry reminder</span>
+                <span className="block font-semibold">Daily check</span>
           <span className="block text-sm text-zinc-400">
-            Check once per day when the app is open.
+            Remind me every day to check my financial records.
           </span>
         </span>
         <input
@@ -140,7 +140,7 @@ export default function ExpenseReminderPanel({
         />
       </label>
 
-      <label className="flex items-center justify-between gap-3 rounded-2xl border border-white/10 bg-black/30 p-4">
+      <label className="hidden flex items-center justify-between gap-3 rounded-2xl border border-white/10 bg-black/30 p-4">
         <span>
           <span className="block font-semibold">Browser notification</span>
           <span className="block text-sm text-zinc-400">
@@ -165,7 +165,7 @@ export default function ExpenseReminderPanel({
         />
       </label>
 
-      <label className="flex items-center justify-between gap-3 rounded-2xl border border-white/10 bg-black/30 p-4">
+      <label className="hidden flex items-center justify-between gap-3 rounded-2xl border border-white/10 bg-black/30 p-4">
         <span>
           <span className="block font-semibold">Telegram message</span>
           <span className="block text-sm text-zinc-400">
@@ -186,7 +186,7 @@ export default function ExpenseReminderPanel({
         />
       </label>
 
-      <label className="block space-y-2">
+      <label className="hidden block space-y-2">
         <span className="text-sm font-semibold text-zinc-300">
           Telegram chat ID
         </span>
@@ -201,7 +201,7 @@ export default function ExpenseReminderPanel({
         />
       </label>
 
-      <div className="grid grid-cols-2 gap-2">
+      <div className="hidden grid grid-cols-2 gap-2">
         <Button type="button" variant="outline" onClick={onTest}>
           Test reminder
         </Button>
@@ -215,7 +215,7 @@ export default function ExpenseReminderPanel({
         </Button>
       </div>
 
-      <div className="grid grid-cols-2 gap-2">
+      <div className="hidden grid grid-cols-2 gap-2">
         <Button
           type="button"
           variant="ghost"
