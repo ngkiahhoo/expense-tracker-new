@@ -1303,8 +1303,10 @@ export async function POST(request: Request) {
         }
         await replyTelegram(token, chatId, "❌ AI could not determine the requested API or required fields.");
         return Response.json({ ok: true });
-      } catch {
-        await replyTelegram(token, chatId, "❌ AI request failed. Please try again.");
+      } catch (error) {
+        const reason = error instanceof Error ? error.message : String(error);
+        console.error("Telegram text AI request failed", error);
+        await replyTelegram(token, chatId, `❌ AI request failed: ${reason.slice(0, 180)}`);
         return Response.json({ ok: true });
       }
     }
