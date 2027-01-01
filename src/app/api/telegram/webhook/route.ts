@@ -468,12 +468,6 @@ function matchAsset(assets: AssetRow[], targetName: string): AssetRow | null {
   if (needle) {
     const exact = assets.find((a) => a.name.toLowerCase() === needle);
     if (exact) return exact;
-    const partial = assets.find(
-      (a) =>
-        a.name.toLowerCase().includes(needle) ||
-        needle.includes(a.name.toLowerCase()),
-    );
-    if (partial) return partial;
   }
   return assets.find((a) => a.is_main) ?? assets[0];
 }
@@ -611,6 +605,8 @@ async function saveAndNotify(params: {
   });
 
   if (error) {
+    console.error("Failed to save expense", error);
+    console.error("Failed to save expense", error);
     await replyTelegram(token, chatId, "❌ Failed to save expense.");
     return { ok: false as const };
   }
